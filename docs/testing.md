@@ -1,7 +1,7 @@
 # Testing
 
-The Transmission library includes a comprehensive testing framework that makes it easy to test your Transformers, business logic, and communication flows in isolation.
-
+`transmission-test` tests one transformer at a time with a small DSL, and several routers together with plain
+coroutine tests.
 
 ## Test DSL
 
@@ -64,9 +64,42 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 ```
 
-## Basic Testing
+## Testing Several Routers Together
 
-### Testing a Simple Transformer
+To test transformers in different routers, create the routers on one `StandardTestDispatcher` and advance it between
+steps (`samples/shop/shared/src/commonTest/.../ShopFlowTest.kt`):
+
+```kotlin
+@Test
+fun `catalog and cart cooperate across routers`() = runTest(dispatcher) {
+    val catalog = TransmissionRouter {
+        addTransformerSet(setOf(catalogTransformer(FakeProductRepository(), dispatcher)))
+        addDispatcher(dispatcher)
+        registerToGlobalRouter()
+    }
+    val cart = TransmissionRouter {
+        addTransformerSet(setOf(cartTransformer(dispatcher), promotionTransformer(dispatcher)))
+        addDispatcher(dispatcher)
+        registerToGlobalRouter()
+    }
+
+    catalog.process(CatalogSignal.Load)
+    catalog.process(CatalogSignal.AddToCart("espresso"))
+    cart.process(CartSignal.ApplyPromo("SAVE10"))
+    advanceUntilIdle()
+
+    assertEquals(1, cart.queryHelper.getData(Cart.state.contract)!!.itemCount)
+    catalog.clear(); cart.clear()
+}
+```
+
+## Classic API
+
+The `TransmissionTest` harness tests a transformer by mocking contracts and sending one transmission, then asserting on everything it produced. It works with classic and builder transformers alike; the shop's catalog tests use it. Its checkpoint mocks are deprecated along with checkpoints.
+
+### Basic Testing
+
+#### Testing a Simple Transformer
 
 ```kotlin
 @Test
@@ -82,7 +115,7 @@ fun `should increment counter when receiving increment signal`() {
 }
 ```
 
-### Testing Signal Handlers
+#### Testing Signal Handlers
 
 ```kotlin
 @Test
@@ -106,7 +139,7 @@ fun `should handle user login correctly`() {
 }
 ```
 
-### Testing Effect Handlers
+#### Testing Effect Handlers
 
 ```kotlin
 @Test
@@ -123,9 +156,9 @@ fun `should process refresh effect correctly`() {
 }
 ```
 
-## Testing with Mocking
+### Testing with Mocking
 
-### Mocking Data
+#### Mocking Data
 
 ```kotlin
 @Test
@@ -142,7 +175,7 @@ fun `should handle mocked computation data`() {
 }
 ```
 
-### Mocking Computations
+#### Mocking Computations
 
 ```kotlin
 @Test
@@ -160,7 +193,7 @@ fun `should use mocked computation results`() {
 }
 ```
 
-### Testing with Checkpoints
+#### Testing with Checkpoints
 
 ```kotlin
 @Test
@@ -176,7 +209,7 @@ fun `should handle checkpoint-based flow`() {
 }
 ```
 
-### Testing with Initial Processing
+#### Testing with Initial Processing
 
 ```kotlin
 @Test
@@ -197,9 +230,9 @@ fun `should handle initial processing setup`() {
 }
 ```
 
-## Testing Complex Flows
+### Testing Complex Flows
 
-### Testing Effect Chains
+#### Testing Effect Chains
 
 ```kotlin
 @Test
@@ -236,7 +269,7 @@ fun `should fail validation chain on invalid data`() {
 }
 ```
 
-### Testing State Machines
+#### Testing State Machines
 
 ```kotlin
 @Test
@@ -264,9 +297,9 @@ fun `should transition order states correctly`() {
 }
 ```
 
-## Testing Error Handling
+### Testing Error Handling
 
-### Testing Exception Handling
+#### Testing Exception Handling
 
 ```kotlin
 @Test
@@ -285,7 +318,7 @@ fun `should handle errors gracefully`() {
 }
 ```
 
-### Testing Fallback Mechanisms
+#### Testing Fallback Mechanisms
 
 ```kotlin
 @Test
@@ -304,53 +337,9 @@ fun `should fallback when external service fails`() {
 }
 ```
 
-## Testing with Real Examples
+### Advanced Testing with Assertions
 
-### Shop Sample: Transformer Tests
-
-Mock the contracts a transformer depends on and drive a multi-step checkpoint flow in one test
-(`samples/shop/shared/src/commonTest/.../CheckoutTransformerTest.kt`):
-
-```kotlin
-@Test
-fun `address then payment places the order`() {
-    CheckoutTransformer(FakePaymentGateway(), dispatcher).test(dispatcher)
-        .computation(CartContracts.summary) { cart }
-        .checkpointWithArgs(CheckoutContracts.address, StepInput.Submitted(address))
-        .checkpointWithArgs(CheckoutContracts.payment, StepInput.Submitted(goodCard))
-        .testSignal(CheckoutSignal.Start) {
-            assertEquals(CheckoutStep.Confirmed("TS-1001"), lastData<CheckoutState>()!!.step)
-            assertEquals(CheckoutEffect.OrderPlaced("TS-1001", 3600), lastEffect())
-        }
-}
-```
-
-With a `StandardTestDispatcher`, delays in fakes run in virtual time, so the 900 ms fake payment gateway does not
-slow the test down.
-
-### Shop Sample: Routers Working Together
-
-To test several routers together, create them on one `StandardTestDispatcher` and use `advanceUntilIdle()`
-(`samples/shop/shared/src/commonTest/.../ShopFlowTest.kt`):
-
-```kotlin
-@Test
-fun `catalog, cart and checkout cooperate across routers`() = runTest(dispatcher) {
-    val catalog = router("catalog", global = true, CatalogTransformer(FakeProductRepository(), dispatcher))
-    val cart = router("cart", global = true, CartTransformer(dispatcher), PromotionTransformer(dispatcher))
-
-    catalog.process(CatalogSignal.Load)
-    catalog.process(CatalogSignal.AddToCart("espresso"))
-    cart.process(CartSignal.ApplyPromo("SAVE10"))
-    advanceUntilIdle()
-
-    assertEquals(1, cart.queryHelper.getData(CartContracts.state)!!.itemCount)
-}
-```
-
-## Advanced Testing with Assertions
-
-### Using All Data/Effects
+#### Using All Data/Effects
 
 ```kotlin
 @Test
@@ -368,7 +357,7 @@ fun `should track all data emissions`() {
 }
 ```
 
-### Using Find Data with Predicates
+#### Using Find Data with Predicates
 
 ```kotlin
 @Test
@@ -388,9 +377,9 @@ fun `should find specific data with predicate`() {
 }
 ```
 
-## Advanced Testing Patterns
+### Advanced Testing Patterns
 
-### Testing Inter-Transformer Communication
+#### Testing Inter-Transformer Communication
 
 ```kotlin
 @Test
@@ -415,7 +404,7 @@ fun `should communicate between transformers correctly`() {
 }
 ```
 
-### Testing Time-Dependent Operations
+#### Testing Time-Dependent Operations
 
 ```kotlin
 @Test
@@ -434,7 +423,7 @@ fun `should handle delayed operations correctly`() {
 }
 ```
 
-### Testing Multiple Transformer Interactions
+#### Testing Multiple Transformer Interactions
 
 ```kotlin
 @Test
@@ -457,9 +446,9 @@ fun `should handle multi-transformer workflow`() {
 }
 ```
 
-## Testing Utilities
+### Testing Utilities
 
-### Custom Test Helpers
+#### Custom Test Helpers
 
 ```kotlin
 fun TransmissionTest.sendValidLoginSignal(): TransmissionTest {
@@ -485,7 +474,7 @@ fun `should login successfully with valid credentials`() {
 }
 ```
 
-### Parameterized Tests
+#### Parameterized Tests
 
 ```kotlin
 @ParameterizedTest
@@ -502,7 +491,7 @@ fun `should reject invalid inputs`(invalidInput: String) {
 }
 ```
 
-### Mock Transformers for Testing
+#### Mock Transformers for Testing
 
 ```kotlin
 class MockExternalServiceTransformer(
@@ -533,9 +522,9 @@ fun `should handle external service failure`() {
 }
 ```
 
-## Best Practices
+### Best Practices
 
-### 1. Test Business Logic, Not Implementation
+#### 1. Test Business Logic, Not Implementation
 
 ```kotlin
 // Good - tests behavior
@@ -557,7 +546,7 @@ fun `should call specific internal method`() {
 }
 ```
 
-### 2. Use Descriptive Test Names
+#### 2. Use Descriptive Test Names
 
 ```kotlin
 // Good
@@ -575,7 +564,7 @@ fun `test1()`()
 fun `testOrderProcessing()`()
 ```
 
-### 3. Test Edge Cases
+#### 3. Test Edge Cases
 
 ```kotlin
 @Test
@@ -601,7 +590,7 @@ fun `should handle null values correctly`() {
 }
 ```
 
-### 4. Keep Tests Isolated
+#### 4. Keep Tests Isolated
 
 ```kotlin
 // Good - each test is independent
@@ -623,7 +612,7 @@ class OrderTransformerTest {
 }
 ```
 
-### 5. Verify Both Positive and Negative Cases
+#### 5. Verify Both Positive and Negative Cases
 
 ```kotlin
 @Test
@@ -660,7 +649,7 @@ fun `should handle edge cases`() {
 }
 ```
 
-## Summary
+### Summary
 
 The Transmission testing framework provides a comprehensive API for testing your transformers:
 

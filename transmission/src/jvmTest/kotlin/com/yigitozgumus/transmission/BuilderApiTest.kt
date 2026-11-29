@@ -198,4 +198,99 @@ class BuilderApiTest {
         launch(start = CoroutineStart.UNDISPATCHED) {
             router.streamData().collect(onData)
         }
+
+    // ---- awaitSignal ----
+
+    data class Step(val n: Int) : Transmission.Signal
+    data object Stop : Transmission.Signal
+
+    @Test
+    fun `awaitSignal receives messages sent right after the triggering signal, in order`() = runBlocking {
+        repeat(20) {
+            val received = CompletableDeferred<List<Int>>()
+            val sut = router(transformer("flow") {
+                accepts<Step>()
+                on<Start> { received.complete(listOf(awaitSignal<Step>().n, awaitSignal<Step>().n)) }
+            })
+            sut.ready()
+
+            sut.process(Start)
+            sut.process(Step(1))
+            sut.process(Step(2))
+
+            assertEquals(listOf(1, 2), withTimeout(3_000) { received.await() })
+            sut.clear()
+        }
+    }
+
+    @Test
+    fun `awaitSignal returns null when the cancel message arrives first`() = runBlocking {
+        val result = CompletableDeferred<Step?>()
+        val sut = router(transformer("flow") {
+            accepts<Step>()
+            accepts<Stop>()
+            on<Start> { result.complete(awaitSignal<Step>(cancelOn = Stop::class)) }
+        })
+        sut.ready()
+        sut.process(Start)
+        sut.process(Stop)
+
+        assertEquals(null, withTimeout(3_000) { result.await() })
+    }
+
+    @Test
+    fun `a waiting handler takes the message instead of the regular handler`() = runBlocking {
+        val regular = AtomicInteger()
+        val waited = CompletableDeferred<Step>()
+        val sut = router(transformer("flow") {
+            on<Step> { regular.incrementAndGet() }
+            on<Start> { waited.complete(awaitSignal<Step>()) }
+        })
+        sut.ready()
+        sut.process(Step(0))          // nobody waits yet: the regular handler runs
+        sut.process(Start)
+        sut.process(Step(1))          // taken by the waiting handler
+
+        assertEquals(Step(1), withTimeout(3_000) { waited.await() })
+        delay(100)
+        assertEquals(1, regular.get())
+    }
+
+    @Test
+    fun `awaitSignal times out and the handler resumes holding its turn`() = runBlocking {
+        repeat(5) {
+            var counter = 0
+            val done = AtomicInteger()
+            val sut = router(transformer("flow") {
+                accepts<Step>()
+                on<Start> {
+                    val step = awaitSignal<Step>(timeout = kotlin.time.Duration.parse("50ms"))
+                    if (step == null) repeat(10_000) { counter++ }
+                    done.incrementAndGet()
+                }
+                on<Add> { repeat(100) { counter++ }; done.incrementAndGet() }
+            })
+            sut.ready()
+            sut.process(Start)
+            repeat(200) { sut.process(Add(1)) }
+            withTimeoutOrNull(5_000) { while (done.get() < 201) delay(5) }
+
+            assertEquals(10_000 + 200 * 100, counter)
+            sut.clear()
+        }
+    }
+
+    @Test
+    fun `awaiting a type that is never routed here fails fast`() = runBlocking {
+        val failure = CompletableDeferred<String?>()
+        val sut = router(transformer("flow") {
+            on<Start> { awaitSignal<Step>() }
+            onError { failure.complete(it.message) }
+        })
+        sut.ready()
+        sut.process(Start)
+
+        val message = withTimeout(3_000) { failure.await() }
+        assertTrue(message != null && "accepts<Step>()" in message, "was $message")
+    }
 }

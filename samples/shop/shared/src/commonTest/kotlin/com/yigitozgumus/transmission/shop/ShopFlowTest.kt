@@ -8,10 +8,10 @@ import com.yigitozgumus.transmission.shop.cart.cartTransformer
 import com.yigitozgumus.transmission.shop.cart.promotionTransformer
 import com.yigitozgumus.transmission.shop.catalog.CatalogSignal
 import com.yigitozgumus.transmission.shop.catalog.catalogTransformer
-import com.yigitozgumus.transmission.shop.checkout.CheckoutContracts
+import com.yigitozgumus.transmission.shop.checkout.Checkout
 import com.yigitozgumus.transmission.shop.checkout.CheckoutSignal
 import com.yigitozgumus.transmission.shop.checkout.CheckoutStep
-import com.yigitozgumus.transmission.shop.checkout.CheckoutTransformer
+import com.yigitozgumus.transmission.shop.checkout.checkoutTransformer
 import com.yigitozgumus.transmission.shop.data.Address
 import com.yigitozgumus.transmission.shop.data.FakePaymentGateway
 import com.yigitozgumus.transmission.shop.data.FakeProductRepository
@@ -47,7 +47,7 @@ class ShopFlowTest {
     fun `catalog, cart and checkout cooperate across routers`() = runTest(dispatcher) {
         val catalog = router("catalog", true, catalogTransformer(FakeProductRepository(), dispatcher), dispatcher = dispatcher)
         val cart = router("cart", true, cartTransformer(dispatcher), promotionTransformer(dispatcher), dispatcher = dispatcher)
-        val checkout = router("checkout", true, CheckoutTransformer(FakePaymentGateway(), dispatcher), dispatcher = dispatcher)
+        val checkout = router("checkout", true, checkoutTransformer(FakePaymentGateway(), dispatcher), dispatcher = dispatcher)
 
         catalog.process(CatalogSignal.Load)
         catalog.process(CatalogSignal.AddToCart("espresso"))
@@ -67,7 +67,7 @@ class ShopFlowTest {
         checkout.process(CheckoutSignal.SubmitPayment(PaymentDetails("4242 4242 4242 4242", "Ada")))
         advanceUntilIdle()
 
-        assertEquals(CheckoutStep.Confirmed("TS-1001"), checkout.queryHelper.getData(CheckoutContracts.state)!!.step)
+        assertEquals(CheckoutStep.Confirmed("TS-1001"), checkout.queryHelper.getData(Checkout.state.contract)!!.step)
         assertEquals(0, cart.queryHelper.getData(Cart.state.contract)!!.itemCount)
     }
 

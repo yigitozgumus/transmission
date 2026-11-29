@@ -29,7 +29,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.reflect.KClass
+import kotlin.time.Duration
 
 /**
  * Base class for implementing business logic processors in the Transmission framework.
@@ -244,7 +247,9 @@ open class Transformer(
     internal fun enqueueSignal(envelope: TransmissionEnvelope<Transmission.Signal>) {
         mailbox.trySend(
             MailboxItem.Work(MailboxItem.Kind.Signal) {
-                handlerRegistry.dispatchSignal(communicationScope, envelope.payload, envelope.transmissionId)
+                if (!deliverToWaiter(envelope.payload)) {
+                    handlerRegistry.dispatchSignal(communicationScope, envelope.payload, envelope.transmissionId)
+                }
             }
         )
     }
@@ -252,9 +257,82 @@ open class Transformer(
     internal fun enqueueEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
         mailbox.trySend(
             MailboxItem.Work(MailboxItem.Kind.Effect) {
-                handlerRegistry.dispatchEffect(communicationScope, envelope.payload, envelope.transmissionId)
+                if (!deliverToWaiter(envelope.payload)) {
+                    handlerRegistry.dispatchEffect(communicationScope, envelope.payload, envelope.transmissionId)
+                }
             }
         )
+    }
+
+    /** A handler suspended in `awaitSignal`, waiting for the next message of one of [types]. */
+    private class MessageWaiter(
+        val types: Set<KClass<*>>,
+        val cancelOn: KClass<*>?,
+        val completion: CompletableDeferred<Transmission.Message?>,
+    )
+
+    /** Oldest first. Only touched within this transformer's mailbox turn. */
+    private val waiters = ArrayList<MessageWaiter>()
+
+    /**
+     * Hands [message] to the oldest handler waiting for its type, instead of the regular handlers.
+     * Returns true when a waiter took it. Runs in the mailbox.
+     */
+    private fun deliverToWaiter(message: Transmission.Message): Boolean {
+        if (waiters.isEmpty()) return false
+        val iterator = waiters.iterator()
+        while (iterator.hasNext()) {
+            val waiter = iterator.next()
+            if (waiter.completion.isCompleted) {
+                iterator.remove() // timed out
+                continue
+            }
+            if (message::class in waiter.types) {
+                iterator.remove()
+                waiter.completion.complete(if (message::class == waiter.cancelOn) null else message)
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Suspends the calling handler until the next message of [type] reaches this transformer, giving up the turn
+     * meanwhile. Returns null when a [cancelOn] message arrives first or [timeout] elapses.
+     */
+    @Suppress("UNCHECKED_CAST")
+    internal suspend fun <T : Transmission.Message> awaitMessage(
+        type: KClass<T>,
+        cancelOn: KClass<out Transmission.Message>?,
+        timeout: Duration,
+    ): T? {
+        check(currentCoroutineContext()[MailboxLoop] != null) {
+            "awaitSignal can only be called from on<T> handlers and commands, which run in the transformer's mailbox."
+        }
+        val routable = handlerRegistry.signalTypes() as Set<KClass<*>> + handlerRegistry.effectTypes() as Set<KClass<*>>
+        listOfNotNull(type, cancelOn).forEach { awaited ->
+            check(awaited in routable) {
+                "${awaited.simpleName} is never delivered to this transformer: " +
+                    "declare accepts<${awaited.simpleName}>() or an on<${awaited.simpleName}> handler in its builder."
+            }
+        }
+        val completion = CompletableDeferred<Transmission.Message?>()
+        val waiter = MessageWaiter(setOfNotNull(type, cancelOn), cancelOn, completion)
+        waiters += waiter
+        val timer = if (timeout.isFinite()) {
+            transformerScope.launch {
+                delay(timeout)
+                completion.complete(null)
+            }
+        } else {
+            null
+        }
+        try {
+            return parker.park(completion) as T?
+        } finally {
+            timer?.cancel()
+            waiters.remove(waiter)
+        }
     }
 
     internal fun enqueueExecution(block: suspend () -> Unit) {

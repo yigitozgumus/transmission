@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.reflect.KClass
+import kotlin.time.Duration
 
 @DslMarker
 annotation class TransmissionDsl
@@ -101,6 +102,14 @@ class TransformerBuilder internal constructor(
         transformer.handlerRegistry.effectRegistry.extend(type as KClass<out Transmission.Effect>, effectLambda)
     }
 
+    /**
+     * Routes messages of type [T] to this transformer without a handler, so a handler can receive them with
+     * [awaitSignal]. A [T] that arrives while nobody waits is ignored.
+     */
+    inline fun <reified T : Transmission.Message> accepts() {
+        register(T::class) { }
+    }
+
     /** Serves [query]. Runs in the caller's coroutine, outside this transformer's mailbox: read state only. */
     fun <R> answer(query: Query<R>, block: suspend TransmissionScope.() -> R) {
         transformer.registerComputation(query.contract) { scope.block() }
@@ -159,6 +168,16 @@ interface TransmissionScope {
     /** Triggers the command with [args]. Returns without waiting for it to run. */
     suspend operator fun <A : Any> CommandWithArgs<A>.invoke(args: A)
 
+    /**
+     * Suspends until the next message of [type] reaches this transformer and returns it; prefer [awaitSignal].
+     * Returns null when a [cancelOn] message arrives first or [timeout] elapses.
+     */
+    suspend fun <T : Transmission.Message> awaitMessage(
+        type: KClass<T>,
+        cancelOn: KClass<out Transmission.Message>? = null,
+        timeout: Duration = Duration.INFINITE,
+    ): T?
+
     /** The classic handler scope, for APIs not covered here (checkpoints, payload effects). */
     val communication: CommunicationScope
 }
@@ -185,7 +204,37 @@ internal class TransmissionScopeImpl(private val transformer: Transformer) : Tra
     override suspend fun Command.invoke() = communication.execute(contract)
 
     override suspend fun <A : Any> CommandWithArgs<A>.invoke(args: A) = communication.execute(contract, args)
+
+    override suspend fun <T : Transmission.Message> awaitMessage(
+        type: KClass<T>,
+        cancelOn: KClass<out Transmission.Message>?,
+        timeout: Duration,
+    ): T? = transformer.awaitMessage(type, cancelOn, timeout)
 }
+
+/**
+ * Suspends this handler until the next [T] reaches the transformer, and returns it. While waiting, the handler gives
+ * up its turn so the transformer keeps processing other messages; it continues right after the message that released
+ * it. Declare [T] with `accepts<T>()` or an `on<T>` handler so it is routed here.
+ *
+ * ```kotlin
+ * on<Checkout.Start> {
+ *     val address = awaitSignal<SubmitAddress>(cancelOn = Cancel::class)?.address ?: return@on cancelled()
+ * }
+ * ```
+ */
+suspend inline fun <reified T : Transmission.Message> TransmissionScope.awaitSignal(): T =
+    awaitMessage(T::class) ?: error("awaitSignal completed without a message")
+
+/** Like [awaitSignal], but returns null when a [cancelOn] message arrives first or [timeout] elapses. */
+suspend inline fun <reified T : Transmission.Message> TransmissionScope.awaitSignal(
+    cancelOn: KClass<out Transmission.Message>,
+    timeout: Duration = Duration.INFINITE,
+): T? = awaitMessage(T::class, cancelOn, timeout)
+
+/** Like [awaitSignal], but returns null when [timeout] elapses first. */
+suspend inline fun <reified T : Transmission.Message> TransmissionScope.awaitSignal(timeout: Duration): T? =
+    awaitMessage(T::class, timeout = timeout)
 
 /**
  * State owned by a transformer. Reading it is a [StateFlow]; assigning [value] or calling [update] publishes the new

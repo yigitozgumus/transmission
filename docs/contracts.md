@@ -26,512 +26,121 @@ object Cart : Contracts() {
 | `command()` | `handle(command) { }` | `Cart.clear()` |
 | `commandWith<A>()` | `handle(command) { args -> }` | `Orders.cancel(orderId)` |
 
-- `transformer(Cart) { }` builds the transformer that owns `Cart`; others target it with `publish(effect, to = Cart)`.
-- Queries and commands resolve in this router first, then in other routers that called `global()`.
-- A query nobody serves throws `ContractNotFoundException` naming the handle.
-- Each handle exposes its classic contract as `handle.contract`, for mixing with classic transformers.
+`Contracts(name)` takes an optional feature name; it defaults to the object's name and prefixes every handle name.
 
-## Classic API
+## Serving a Feature
 
-Classic transformers create contracts with the `Contract` factories below. Checkpoint contracts are deprecated in favour of `awaitSignal`.
-
-### Overview
-
-Contracts enable Transformers to:
-- Query data from other Transformers (Computations)
-- Execute operations in other Transformers (Executions)
-- Access shared data holders (Data Holders)
-- Coordinate complex flows (Checkpoints)
-
-### Types of Contracts
+`transformer(Cart) { }` builds the transformer that owns `Cart`. It serves each handle in the builder
+(`samples/shop/.../cart/CartTransformer.kt`):
 
 ```kotlin
-sealed interface Contract {
-    class Identity
-    class DataHolder<T : Transmission.Data?>
-    class Computation<T : Any?>
-    class ComputationWithArgs<A : Any, T : Any?>
-    class Execution
-    class ExecutionWithArgs<A : Any>
-    class Checkpoint
+fun cartTransformer() = transformer(Cart) {
+    val cart = state(Cart.state, CartState())
+
+    on<CartEffect.AddItem> { effect ->
+        val product = Catalog.productById(effect.productId) ?: return@on   // a query served in another router
+        cart.update { it.add(product) }
+    }
+
+    answer(Cart.summary) { cart.value }
+    handle(Cart.clear) { cart.value = CartState() }
 }
 ```
 
-### Identity Contracts
+The same object also addresses the transformer: other transformers send it a targeted effect with
+`publish(effect, to = Cart)`.
 
-Identity contracts provide unique identifiers for Transformers:
+## State
 
-```kotlin
-class MyTransformer : Transformer(
-    identity = Contract.identity()
-) {
-    // Transformer with unique identity
-}
+`state<T>()` declares data the feature publishes. The owner creates it with `state(handle, initial)`; see
+[State](dataholder.md).
 
-// Or use a shared identity
-companion object {
-    val transformerIdentity = Contract.identity()
-}
+- In a handler of another transformer, `Cart.state()` returns the owner's current value.
+- In UI code, `router.state(Cart.state, CartState())` is a `StateFlow` that follows it.
 
-class MyTransformer : Transformer(identity = transformerIdentity)
-```
+## Queries
 
-### Data Holder Contracts
-
-Data holder contracts enable shared state management:
+A query is a value other transformers ask for. Its `answer` block runs in the caller's coroutine, outside the owner's
+mailbox, so it should only read state:
 
 ```kotlin
-class StateTransformer : Transformer() {
-    
-    private val stateHolder = dataHolder(
-        initialValue = AppState(),
-        contract = appStateContract
-    )
-    
-    companion object {
-        val appStateContract = Contract.dataHolder<AppState>()
-    }
+object Catalog : Contracts() {
+    val productById by queryWith<String, Product?>(cached = true)
 }
 
-// Other transformers can access this state through computations
-class ConsumerTransformer : Transformer() {
-    override val computations: Computations = computations {
-        register(getCurrentStateContract) {
-            // Access the state holder from StateTransformer
-            // This requires additional implementation
-        }
-    }
+fun catalogTransformer(repository: ProductRepository) = transformer(Catalog) {
+    answer(Catalog.productById) { id -> repository.product(id) }
 }
+
+// in any transformer of this router, or of another router that called global():
+val product = Catalog.productById("espresso")
 ```
 
-### Computation Contracts
+- **Caching:** with `cached = true`, the first answer is kept, per argument for `queryWith`. Pass
+  `invalidate = true` to recompute: `Catalog.productById(id, invalidate = true)`.
+- **Nullable results:** declare the type as nullable (`Product?`) when a query may have no answer.
+- **Unserved queries:** a query nobody serves throws `ContractNotFoundException` naming the handle, such as
+  `Catalog.productById`.
 
-Computations allow Transformers to query data from other Transformers:
+## Commands
 
-#### Simple Computations
+A command is an operation that runs in its owner. Calling it returns immediately; the owner runs it in its mailbox,
+in call order, serialized with its handlers, so it may change state:
 
 ```kotlin
-class DataProviderTransformer : Transformer() {
-    private var currentData = "Initial Data"
-    
-    override val computations: Computations = computations {
-        register(getCurrentDataContract) {
-            currentData
-        }
-        
-        register(getProcessedDataContract) {
-            processData(currentData)
-        }
-    }
-    
-    companion object {
-        val getCurrentDataContract = Contract.computation<String>()
-        val getProcessedDataContract = Contract.computation<ProcessedData>()
-    }
+object Orders : Contracts() {
+    val state by state<OrdersState>()
+    val cancel by commandWith<String>()
 }
 
-class ConsumerTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<RequestDataSignal> {
-            // Query data from DataProviderTransformer
-            val data = compute(DataProviderTransformer.getCurrentDataContract)
-            val processedData = compute(DataProviderTransformer.getProcessedDataContract)
-            
-            send(CombinedData(data, processedData))
-        }
-    }
+fun ordersTransformer() = transformer(Orders) {
+    val orders = state(Orders.state, OrdersState())
+    handle(Orders.cancel) { orderId -> orders.update { it.cancel(orderId) } }
 }
+
+// elsewhere:
+Orders.cancel(orderId)
 ```
 
-#### Computations with Arguments
+A command that throws is reported to its owner's `onError`, not to the caller.
+
+## Resolution
+
+Queries, state reads and commands resolve in the caller's router first, then in other routers that called
+`global()`. Routers are isolated by default, so a feature in a router that hasn't called `global()` can't be reached
+from outside it.
+
+## Organizing Contracts
+
+- **One object per feature:** `Cart`, `Catalog` and `Checkout` each list only what that feature offers. The object
+  name prefixes every handle, so errors and logs say which feature failed.
+- **Messages beside contracts:** keep a feature's signals, effects and state classes in the same file as its
+  `Contracts` object, as the shop's `CartContracts.kt` does.
+- **Specific argument types:** prefer `queryWith<SearchParams, SearchResult>()` over a `Map<String, Any>` argument.
+- **Cache expensive, stable answers:** use `cached = true` for lookups like `productById` whose answer doesn't change.
+
+## Testing
+
+In the test DSL, `fake(...)` stands in for whatever serves a handle; see [Testing](testing.md):
 
 ```kotlin
-class CalculatorTransformer : Transformer() {
-    
-    override val computations: Computations = computations {
-        register(addNumbersContract) { numbers: List<Int> ->
-            numbers.sum()
-        }
-        
-        register(multiplyContract) { operands: MultiplyOperands ->
-            operands.a * operands.b
-        }
-        
-        register(formatNumberContract) { number: Double ->
-            "%.2f".format(number)
-        }
-    }
-    
-    companion object {
-        val addNumbersContract = Contract.computationWithArgs<List<Int>, Int>()
-        val multiplyContract = Contract.computationWithArgs<MultiplyOperands, Int>()
-        val formatNumberContract = Contract.computationWithArgs<Double, String>()
-    }
-}
-
-data class MultiplyOperands(val a: Int, val b: Int)
-
-class MathTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<CalculateSignal> { signal ->
-            // Use computations with arguments
-            val sum = compute(CalculatorTransformer.addNumbersContract, listOf(1, 2, 3, 4, 5))
-            val product = compute(CalculatorTransformer.multiplyContract, MultiplyOperands(6, 7))
-            val formatted = compute(CalculatorTransformer.formatNumberContract, 123.456)
-            
-            send(CalculationResult("Sum: $sum, Product: $product, Formatted: $formatted"))
-        }
-    }
-}
+fake(Cart.summary) { cart }
+val clearCart = fake(Cart.clear)
 ```
 
-#### Cached Computations
+## Classic API (Deprecated)
 
-```kotlin
-class ExpensiveCalculationTransformer : Transformer() {
-    
-    override val computations: Computations = computations {
-        // Result is cached - expensive operation runs only once
-        register(expensiveOperationContract) {
-            performExpensiveCalculation()
-        }
-    }
-    
-    companion object {
-        val expensiveOperationContract = Contract.computation<BigDecimal>(useCache = true)
-    }
-    
-    private fun performExpensiveCalculation(): BigDecimal {
-        // Simulate expensive operation
-        Thread.sleep(5000)
-        return BigDecimal("123.456789")
-    }
-}
-```
+The classic `Contract` factories are deprecated; checkpoints will be removed in 3.0. Each builder handle wraps a
+classic contract, exposed as `handle.contract`, so classic and builder transformers can work together while you
+migrate.
 
-### Execution Contracts
+| Classic (deprecated) | Builder |
+| --- | --- |
+| `Contract.identity()` | `transformer(name) { }` or `transformer(contracts) { }` |
+| `Contract.dataHolder<T>()` | `val state by state<T>()` |
+| `Contract.computation<R>(useCache)` | `val q by query<R>(cached)` |
+| `Contract.computationWithArgs<A, R>()` | `val q by queryWith<A, R>()` |
+| `Contract.execution()` / `executionWithArgs<A>()` | `val c by command()` / `commandWith<A>()` |
+| `Contract.checkpoint()` / `checkpointWithArgs<A>()` | `awaitSignal<T>()` |
 
-Executions are fire-and-forget operations for side effects:
-
-```kotlin
-class LoggingTransformer : Transformer() {
-    
-    override val executions: Executions = executions {
-        register(logInfoContract) {
-            writeToLogFile("INFO", "General information logged")
-        }
-        
-        register(logWithMessageContract) { message: String ->
-            writeToLogFile("INFO", message)
-        }
-        
-        register(logWithLevelContract) { logEntry: LogEntry ->
-            writeToLogFile(logEntry.level, logEntry.message)
-        }
-    }
-    
-    companion object {
-        val logInfoContract = Contract.execution()
-        val logWithMessageContract = Contract.executionWithArgs<String>()
-        val logWithLevelContract = Contract.executionWithArgs<LogEntry>()
-    }
-}
-
-data class LogEntry(val level: String, val message: String)
-
-class BusinessLogicTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<UserActionSignal> { signal ->
-            // Fire-and-forget logging
-            execute(LoggingTransformer.logInfoContract)
-            execute(LoggingTransformer.logWithMessageContract, "User performed: ${signal.action}")
-            execute(LoggingTransformer.logWithLevelContract, LogEntry("INFO", "Action completed"))
-            
-            // Continue with main business logic
-            send(ActionCompletedData(signal.action))
-        }
-    }
-}
-```
-
-### Checkpoint Contracts (Experimental)
-
-Checkpoints enable complex flow control and debugging:
-
-```kotlin
-@OptIn(ExperimentalTransmissionApi::class)
-class FlowControlTransformer : Transformer() {
-    
-    override val handlers: Handlers = handlers {
-        onSignal<StartProcessSignal> { signal ->
-            // Pause execution until validation is complete
-            val validatedData = pauseOn(validationCheckpoint)
-            
-            // Continue with validated data
-            send(ProcessCompletedData(validatedData))
-        }
-        
-        onEffect<ValidationCompleteEffect> { effect ->
-            // Resume paused execution with validated data
-            validate(validationCheckpoint, effect.validatedData)
-        }
-    }
-    
-    companion object {
-        val validationCheckpoint = Contract.checkpointWithArgs<ValidatedData>()
-    }
-}
-```
-
-### Advanced Usage Patterns
-
-#### Factory Pattern for Contracts
-
-```kotlin
-object ContractFactory {
-    fun <T : Any> createCachedComputation(): Contract.Computation<T> {
-        return Contract.computation(useCache = true)
-    }
-    
-    fun <A : Any, T : Any> createParameterizedComputation(): Contract.ComputationWithArgs<A, T> {
-        return Contract.computationWithArgs(useCache = false)
-    }
-}
-
-class MyTransformer : Transformer() {
-    companion object {
-        val cachedDataContract = ContractFactory.createCachedComputation<ExpensiveData>()
-        val parameterizedContract = ContractFactory.createParameterizedComputation<String, ProcessedData>()
-    }
-}
-```
-
-#### Contract Groups
-
-```kotlin
-object UserContracts {
-    val getCurrentUser = Contract.computation<User?>()
-    val validateUser = Contract.computationWithArgs<User, Boolean>()
-    val saveUser = Contract.executionWithArgs<User>()
-    val deleteUser = Contract.executionWithArgs<String>()
-    val userDataHolder = Contract.dataHolder<UserState>()
-}
-
-object AuthContracts {
-    val isAuthenticated = Contract.computation<Boolean>()
-    val authenticate = Contract.computationWithArgs<Credentials, AuthResult>()
-    val logout = Contract.execution()
-    val authStateHolder = Contract.dataHolder<AuthState>()
-}
-
-class UserTransformer : Transformer() {
-    private val userHolder = dataHolder(UserState(), UserContracts.userDataHolder)
-    
-    override val computations: Computations = computations {
-        register(UserContracts.getCurrentUser) {
-            userHolder.getValue().currentUser
-        }
-        
-        register(UserContracts.validateUser) { user: User ->
-            validateUserData(user)
-        }
-    }
-    
-    override val executions: Executions = executions {
-        register(UserContracts.saveUser) { user: User ->
-            saveUserToDatabase(user)
-        }
-        
-        register(UserContracts.deleteUser) { userId: String ->
-            deleteUserFromDatabase(userId)
-        }
-    }
-}
-```
-
-#### Conditional Contract Registration
-
-```kotlin
-class ConfigurableTransformer(private val config: TransformerConfig) : Transformer() {
-    
-    override val computations: Computations = computations {
-        // Always available
-        register(basicDataContract) {
-            getBasicData()
-        }
-        
-        // Conditionally available based on configuration
-        if (config.enableAdvancedFeatures) {
-            register(advancedDataContract) {
-                getAdvancedData()
-            }
-        }
-        
-        if (config.enableCaching) {
-            register(cachedDataContract) {
-                getCachedData()
-            }
-        }
-    }
-    
-    companion object {
-        val basicDataContract = Contract.computation<BasicData>()
-        val advancedDataContract = Contract.computation<AdvancedData>()
-        val cachedDataContract = Contract.computation<CachedData>(useCache = true)
-    }
-}
-```
-
-### Error Handling with Contracts
-
-#### Safe Computation Calls
-
-```kotlin
-class SafeConsumerTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<RequestDataSignal> {
-            try {
-                val data = compute(DataProviderTransformer.getCurrentDataContract)
-                send(DataRetrievedSuccessfully(data))
-            } catch (e: Exception) {
-                send(ErrorData("Failed to compute data: ${e.message}"))
-            }
-        }
-    }
-}
-```
-
-#### Nullable Return Types
-
-```kotlin
-class OptionalDataTransformer : Transformer() {
-    override val computations: Computations = computations {
-        register(optionalDataContract) {
-            // May return null
-            getOptionalData()
-        }
-    }
-    
-    companion object {
-        val optionalDataContract = Contract.computation<OptionalData?>()
-    }
-}
-
-class ConsumerTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<CheckDataSignal> {
-            val data = compute(OptionalDataTransformer.optionalDataContract)
-            
-            if (data != null) {
-                send(DataAvailable(data))
-            } else {
-                send(NoDataAvailable)
-            }
-        }
-    }
-}
-```
-
-### Testing with Contracts
-
-Contracts make testing easier by enabling mocking:
-
-```kotlin
-@Test
-fun `should handle data computation correctly`() = transmissionTest {
-    val providerTransformer = DataProviderTransformer()
-    val consumerTransformer = ConsumerTransformer()
-    
-    // Test the computation
-    consumerTransformer.test {
-        send(RequestDataSignal)
-        
-        expectData<CombinedData> { data ->
-            assertNotNull(data.rawData)
-            assertNotNull(data.processedData)
-        }
-    }
-}
-```
-
-### Best Practices
-
-#### 1. Organize Contracts by Domain
-
-```kotlin
-// Good - domain-specific contract objects
-object UserContracts {
-    val getCurrentUser = Contract.computation<User?>()
-    val validateCredentials = Contract.computationWithArgs<Credentials, Boolean>()
-}
-
-object OrderContracts {
-    val getCurrentOrder = Contract.computation<Order?>()
-    val calculateTotal = Contract.computationWithArgs<List<OrderItem>, BigDecimal>()
-}
-
-// Avoid - mixed contracts
-object AllContracts {
-    val userContract = Contract.computation<User?>()
-    val orderContract = Contract.computation<Order?>()
-    val paymentContract = Contract.computation<Payment?>()
-}
-```
-
-#### 2. Use Descriptive Contract Names
-
-```kotlin
-// Good - clear purpose
-val getCurrentUserDataContract = Contract.computation<UserData>()
-val validateUserInputContract = Contract.computationWithArgs<UserInput, ValidationResult>()
-val saveUserToDatabase = Contract.executionWithArgs<User>()
-
-// Avoid - vague names
-val userContract = Contract.computation<UserData>()
-val checkStuff = Contract.computationWithArgs<Any, Boolean>()
-val doThing = Contract.execution()
-```
-
-#### 3. Group Related Contracts
-
-```kotlin
-class AuthTransformer : Transformer() {
-    companion object {
-        // Authentication contracts
-        val isLoggedIn = Contract.computation<Boolean>()
-        val getCurrentUser = Contract.computation<User?>()
-        val authenticate = Contract.computationWithArgs<Credentials, AuthResult>()
-        
-        // Session management contracts
-        val refreshToken = Contract.execution()
-        val invalidateSession = Contract.execution()
-        
-        // State contracts
-        val authStateHolder = Contract.dataHolder<AuthState>()
-    }
-}
-```
-
-#### 4. Use Type-Safe Arguments
-
-```kotlin
-// Good - specific types
-data class SearchParams(val query: String, val filters: List<Filter>)
-val searchContract = Contract.computationWithArgs<SearchParams, SearchResult>()
-
-// Avoid - generic types
-val searchContract = Contract.computationWithArgs<Map<String, Any>, Any>()
-```
-
-#### 5. Consider Caching for Expensive Operations
-
-```kotlin
-// For expensive computations
-val expensiveDataContract = Contract.computation<ExpensiveData>(useCache = true)
-
-// For frequently accessed data
-val frequentDataContract = Contract.computation<FrequentData>(useCache = true)
-
-// For simple, fast operations (default)
-val simpleDataContract = Contract.computation<SimpleData>()
-```
+The old reference is kept in [Classic API: Contracts](classic/contracts.md).

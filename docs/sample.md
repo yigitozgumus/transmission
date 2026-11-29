@@ -27,9 +27,9 @@ platform.
 
 | Screen | Router | Features |
 | --- | --- | --- |
-| Catalog | `catalog-router`, global | Data holders; signals handled in order (search always matches the last query); a broadcast effect received by another router; a cached computation other routers query |
-| Cart | `cart-router`, global | Effects from another router; a cross-router computation for prices; targeted effects from a promotions transformer; a computation and an execution used by checkout |
-| Checkout | `checkout-router`, global | A multi-step flow in one handler with `pauseOn` and `validate`; retry after a declined card; cancel; cross-router computation and execution |
+| Catalog | `catalog-router`, global | Published state; signals handled in order (search always matches the last query); a broadcast effect received by another router; a cached query other routers call |
+| Cart | `cart-router`, global | Effects from another router; a cross-router query for prices; targeted effects from a promotions transformer; a query and a command used by checkout |
+| Checkout | `checkout-router`, global | A multi-step flow in one handler with `awaitSignal`; retry after a declined card; cancel; a cross-router query and command |
 | Lab | `lab-router`, isolated | 10,000 signals arrive in order; no lost updates on a plain `var`; a throwing handler goes to `onError` and processing continues; an isolated router can't reach the cart |
 
 Things to try:

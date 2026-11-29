@@ -43,6 +43,67 @@ Update ProGuard/R8 rules that name these packages the same way.
 | `RouterViewModel.streamDataAsState` starts eagerly (was `WhileSubscribed()`). | Pass `started` explicitly to keep the old behaviour; prefer `streamDataAsState(contract, initial)` for data holders. |
 | `process`, `send` and `tryProcess` share one ordered inbox; `send` no longer waits for transformers. | Nothing, unless you relied on `send` for backpressure. |
 
+## 4. Move to the builder API
+
+The classic API (`Transformer` subclasses with `configure { }`, `Contract` factories, `TransmissionRouter { }`,
+`RouterViewModel` and the `TransmissionTest` harness) is deprecated. It keeps working in 2.x; checkpoints will be
+removed in 3.0. Builder and classic transformers share routers, so you can move one feature at a time.
+
+Before:
+
+```kotlin
+class CounterTransformer : Transformer() {
+    private val count = dataHolder(Count(0), countContract)
+
+    init {
+        configure {
+            onSignal<Increment> { count.update { Count(it.value + 1) } }
+        }
+    }
+
+    companion object {
+        val countContract = Contract.dataHolder<Count>()
+    }
+}
+
+class CounterViewModel : RouterViewModel(setOf(CounterTransformer())) {
+    val count = streamDataAsState(CounterTransformer.countContract, Count(0))
+}
+```
+
+After:
+
+```kotlin
+object Counter : Contracts() {
+    val count by state<Count>()
+}
+
+fun counterTransformer() = transformer(Counter) {
+    val count = state(Counter.count, Count(0))
+    on<Increment> { count.update { Count(it.value + 1) } }
+}
+
+class CounterViewModel : ViewModel() {
+    private val router = viewModelScope.router("counter", counterTransformer())
+    val count = router.state(Counter.count, Count(0))
+    fun increment() = router.process(Increment)
+}
+```
+
+Step by step:
+
+1. **Contracts:** replace each feature's `Contract.*` values with a `Contracts` object
+   ([Contracts](contracts.md#classic-api-deprecated)).
+2. **Transformers:** turn each class into a `transformer(Contracts) { }` function
+   ([Transformer](transformer.md#classic-api-deprecated)).
+3. **Handlers:** `onSignal` and `onEffect` become `on<T>`; checkpoints become `awaitSignal`
+   ([Handlers](handlers.md#classic-api-deprecated)).
+4. **Routers:** replace `RouterViewModel` and `TransmissionRouter { }` with `viewModelScope.router(...)`
+   ([Router](router.md#classic-api-deprecated)).
+5. **Tests:** move to the test DSL ([Testing](testing.md#classic-api-deprecated)).
+
+During the move, a classic transformer can use a builder handle's contract: `compute(Cart.summary.contract)`.
+
 ## What you get
 
 - Messages to one transformer are handled one at a time, in arrival order: plain `var` state is safe.

@@ -1,6 +1,7 @@
 # Setting Up
 
-This guide provides instructions for adding the Transmission library to your Kotlin Multiplatform project.
+This page adds Transmission 2.0 to a Kotlin Multiplatform or Android project and wires it into ViewModels, dependency
+injection and Compose.
 
 ## Requirements
 
@@ -11,143 +12,23 @@ This guide provides instructions for adding the Transmission library to your Kot
 | Android | minSdk 23 |
 | iOS targets | `iosArm64`, `iosSimulatorArm64` (no `iosX64`) |
 
-## Gradle Setup
+## Dependencies
 
-### Maven Central (Recommended)
+Transmission 2.0 is published to Maven Central under the `com.yigitozgumus` group.
 
-From version 2.0.0, Transmission is published to Maven Central under the `com.yigitozgumus` group, and its packages
-are `com.yigitozgumus.transmission.*`. Versions 1.6.0 to 1.8.0 were published as `com.trendyol:transmission` with
-`com.trendyol.transmission.*` packages.
+| Artifact | Needed for |
+| --- | --- |
+| `com.yigitozgumus:transmission` | The library: contracts, transformers, routers |
+| `com.yigitozgumus:transmission-test` | The test DSL (test source sets only) |
+| `org.jetbrains.androidx.lifecycle:lifecycle-viewmodel` | `ViewModel` and `viewModelScope` on every platform, if you use ViewModels |
 
-Add the dependency to your app's build.gradle file:
+`transmission-viewmodel` only contains the deprecated `RouterViewModel`; the builder API doesn't need it. See
+[Classic API: Setup](classic/setup.md).
 
-```groovy
-// In your app's build.gradle file
-dependencies {
-    implementation 'com.yigitozgumus:transmission:<latest-version>'
-    
-    // For Android ViewModel integration
-    implementation 'com.yigitozgumus:transmission-viewmodel:<latest-version>'
-    
-    // If you need testing utilities
-    testImplementation 'com.yigitozgumus:transmission-test:<latest-version>'
-}
-```
-
-Or in Kotlin DSL:
+### Kotlin Multiplatform
 
 ```kotlin
-// In your app's build.gradle.kts file
-dependencies {
-    implementation("com.yigitozgumus:transmission:<latest-version>")
-    
-    // For Android ViewModel integration
-    implementation("com.yigitozgumus:transmission-viewmodel:<latest-version>")
-    
-    // If you need testing utilities
-    testImplementation("com.yigitozgumus:transmission-test:<latest-version>")
-}
-```
-
-### JitPack (For Versions up to 1.5.0)
-
-For versions 1.5.0 and earlier, you can use JitPack:
-
-#### Step 1: Add JitPack Repository
-
-Add the JitPack repository to your root build.gradle file:
-
-```groovy
-// In your root build.gradle file
-allprojects {
-    repositories {
-        // Other repositories
-        maven { url 'https://jitpack.io' }
-    }
-}
-```
-
-Or in your settings.gradle.kts file if using the new Gradle setup:
-
-```kotlin
-// In your settings.gradle.kts file
-dependencyResolutionManagement {
-    repositories {
-        // Other repositories
-        maven("https://jitpack.io")
-    }
-}
-```
-
-#### Step 2: Add the JitPack Dependency
-
-```groovy
-// In your app's build.gradle file
-dependencies {
-    implementation 'com.github.Trendyol:transmission:<version-up-to-1.5.0>'
-    
-    // If you need testing utilities
-    testImplementation 'com.github.Trendyol:transmission:transmission-test:<version-up-to-1.5.0>'
-}
-```
-
-Or in Kotlin DSL:
-
-```kotlin
-// In your app's build.gradle.kts file
-dependencies {
-    implementation("com.github.Trendyol:transmission:<version-up-to-1.5.0>")
-    
-    // If you need testing utilities
-    testImplementation("com.github.Trendyol:transmission:transmission-test:<version-up-to-1.5.0>")
-}
-```
-
-Replace `<latest-version>` with the latest version from [GitHub Releases](https://github.com/yigitozgumus/transmission/releases).
-
-## Project Structure
-
-For a well-organized project using Transmission, consider the following structure:
-
-```
-app/
-├── src/main/java/com/yourpackage/
-│   ├── ui/           # UI Components
-│   ├── data/         # Data models
-│   ├── transmission/ # Transmission components
-│   │   ├── signals/  # Signal definitions
-│   │   ├── effects/  # Effect definitions
-│   │   ├── data/     # Data definitions
-│   │   ├── transformers/ # Transformer implementations
-│   │   └── contracts/ # Contract definitions
-│   └── di/           # Dependency injection
-├── ...
-```
-
-## Complete Project Example
-
-Here's a complete example of setting up Transmission in a multiplatform project:
-
-### Module Structure
-
-```
-project/
-├── shared/
-│   ├── src/commonMain/kotlin/
-│   │   ├── transmission/
-│   │   │   ├── signals/
-│   │   │   ├── effects/
-│   │   │   ├── data/
-│   │   │   └── transformers/
-│   │   └── di/
-│   └── build.gradle.kts
-├── androidApp/
-└── iosApp/
-```
-
-### shared/build.gradle.kts
-
-```kotlin
+// shared/build.gradle.kts
 plugins {
     kotlin("multiplatform")
     id("com.android.kotlin.multiplatform.library") // AGP 9: the Android target of a KMP library
@@ -164,281 +45,141 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
-        val commonMain by getting {
-            dependencies {
-                implementation("com.yigitozgumus:transmission:<latest-version>")
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-            }
+        commonMain.dependencies {
+            implementation("com.yigitozgumus:transmission:2.0.0-beta01")
+            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel:2.11.0")
         }
-        
-        val commonTest by getting {
-            dependencies {
-                implementation(kotlin("test"))
-                implementation("com.yigitozgumus:transmission-test:<latest-version>")
-            }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation("com.yigitozgumus:transmission-test:2.0.0-beta01")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
         }
     }
 }
 ```
 
-## Dependency Injection Setup
-
-### With Koin (Multiplatform)
+### Android Only
 
 ```kotlin
-// shared/src/commonMain/kotlin/di/TransmissionModule.kt
-val transmissionModule = module {
-    // Define transformers
-    single { UserTransformer() }
-    single { AuthTransformer() }
-    single { DataTransformer() }
-    
-    // Create transformer set
-    single<Set<Transformer>> { 
-        setOf(
-            get<UserTransformer>(), 
-            get<AuthTransformer>(), 
-            get<DataTransformer>()
-        ) 
-    }
-    
-    // Define router
-    single { 
-        TransmissionRouter {
-            addTransformerSet(get<Set<Transformer>>())
-            setCapacity(Capacity.Custom(256))
-        }
-    }
-}
-
-// In your app initialization
-fun initKoin() {
-    startKoin {
-        modules(transmissionModule)
-    }
-}
-```
-
-If you're using a dependency injection framework like Hilt (Android) or Koin, you can create a module for your Transmission components:
-
-### Hilt Example
-
-```kotlin
-@Module
-@InstallIn(SingletonComponent::class)
-object TransmissionModule {
-    
-    @Provides
-    @Singleton
-    fun provideTransformers(): Set<Transformer> = setOf(
-        MyTransformer1(),
-        MyTransformer2(),
-        MyTransformer3()
-    )
-    
-    @Provides
-    @Singleton
-    fun provideTransmissionRouter(
-        transformers: Set<Transformer>
-    ): TransmissionRouter = TransmissionRouter {
-        addTransformerSet(transformers)
-    }
-}
-```
-
-### Koin Example
-
-```kotlin
-val transmissionModule = module {
-    // Define transformers
-    single { MyTransformer1() }
-    single { MyTransformer2() }
-    single { MyTransformer3() }
-    
-    // Create a set of all transformers
-    single<Set<Transformer>> { 
-        setOf(get<MyTransformer1>(), get<MyTransformer2>(), get<MyTransformer3>()) 
-    }
-    
-    // Define router
-    single { 
-        TransmissionRouter {
-            addTransformerSet(get<Set<Transformer>>())
-        }
-    }
-}
-```
-
-## RouterViewModel Setup (Multiplatform)
-
-### RouterViewModel Module
-
-For multiplatform projects using ViewModels, add the RouterViewModel dependency:
-
-```kotlin
-// Multiplatform module build.gradle.kts
-kotlin {
-    sourceSets {
-        val commonMain by getting {
-            dependencies {
-                implementation("com.yigitozgumus:transmission:<latest-version>")
-                implementation("com.yigitozgumus:transmission-viewmodel:<latest-version>")
-                
-                // Multiplatform ViewModel
-                implementation("androidx.lifecycle:lifecycle-viewmodel:2.7.0")
-            }
-        }
-    }
-}
-
-// Or for Android-only module
+// app/build.gradle.kts
 dependencies {
-    implementation("com.yigitozgumus:transmission:<latest-version>")
-    implementation("com.yigitozgumus:transmission-viewmodel:<latest-version>")
-    
-    // ViewModel and Lifecycle
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
+    implementation("com.yigitozgumus:transmission:2.0.0-beta01")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:<version>")
+
+    testImplementation("com.yigitozgumus:transmission-test:2.0.0-beta01")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
 ```
 
-### With Dependency Injection
+Check [GitHub Releases](https://github.com/yigitozgumus/transmission/releases) for the latest version.
 
-#### Hilt + RouterViewModel
+## Project Structure
+
+Group code by feature. Each feature has a contracts file (its messages, state and `Contracts` object), a transformer
+and a ViewModel, as in the shop sample:
+
+```
+shared/src/commonMain/kotlin/com/example/shop/
+├── cart/
+│   ├── CartContracts.kt      # CartSignal, CartEffect, CartState, object Cart : Contracts()
+│   ├── CartTransformer.kt    # fun cartTransformer() = transformer(Cart) { … }
+│   └── CartViewModel.kt      # viewModelScope.router("cart", …)
+├── catalog/
+├── checkout/
+└── di/
+    └── ShopModule.kt         # creates transformers and ViewModels
+```
+
+## A ViewModel
+
+A ViewModel creates its router from `viewModelScope`, so the router and its transformers are cleared with it:
 
 ```kotlin
-// Module setup
-@Module
-@InstallIn(SingletonComponent::class)
-object TransmissionModule {
-    
-    @Provides
-    @Singleton
-    fun provideTransformers(): Set<Transformer> = setOf(
-        UserTransformer(),
-        AuthTransformer(),
-        DataTransformer()
-    )
-    
-    @Provides
-    @Singleton
-    fun provideTransformerSetLoader(
-        transformers: Set<Transformer>
-    ): TransformerSetLoader = object : TransformerSetLoader {
-        override suspend fun load(): Set<Transformer> = transformers
-    }
+class CartViewModel(cart: Transformer, promotions: Transformer) : ViewModel() {
+    private val router = viewModelScope.router("cart-router", cart, promotions) { global() }
+
+    val state: StateFlow<CartState> = router.state(Cart.state, CartState())
+
+    fun applyPromo(code: String) = router.process(CartSignal.ApplyPromo(code))
+}
+```
+
+Pass transformers in rather than creating them inside the ViewModel, so tests and DI can choose them.
+
+## Dependency Injection
+
+Transformers are created per router: each ViewModel gets new instances. Never share a transformer between routers or
+make it a singleton.
+
+### Koin
+
+```kotlin
+val dataModule = module {
+    single<ProductRepository> { RemoteProductRepository(get()) }
+    single<PaymentGateway> { StripePaymentGateway(get()) }
 }
 
-// ViewModel with injection
+val viewModelModule = module {
+    viewModel { CatalogViewModel(catalogTransformer(get())) }
+    viewModel { CartViewModel(cartTransformer(), promotionTransformer()) }
+    viewModel { CheckoutViewModel(checkoutTransformer(get())) }
+}
+
+fun initKoin() = startKoin { modules(dataModule, viewModelModule) }
+```
+
+### Hilt
+
+```kotlin
 @HiltViewModel
-class MainViewModel @Inject constructor(
-    private val transformerSetLoader: TransformerSetLoader
-) : RouterViewModel(
-    loader = transformerSetLoader,
-    config = RouterViewModelConfig(
-        capacity = Capacity.Custom(256),
-        dispatcher = Dispatchers.IO
-    )
-) {
-    val uiState = streamDataAsState<UiState>(UiState.Loading)
-    
-    fun handleUserAction(action: UserAction) {
-        processSignal(UserSignal.Action(action))
-    }
+class CheckoutViewModel @Inject constructor(paymentGateway: PaymentGateway) : ViewModel() {
+    private val router = viewModelScope.router("checkout-router", checkoutTransformer(paymentGateway)) { global() }
+    val state = router.state(Checkout.state, CheckoutState())
+    fun start() = router.process(CheckoutSignal.Start)
 }
 ```
 
-#### Koin + RouterViewModel
+Hilt injects the transformer's dependencies. The ViewModel calls the transformer function itself, so each ViewModel
+gets new transformer instances.
+
+### Without DI
+
+Call the transformer functions where you create the ViewModel:
 
 ```kotlin
-// Koin module
-val androidTransmissionModule = module {
-    // Transformers
-    single { UserTransformer() }
-    single { AuthTransformer() }
-    single { DataTransformer() }
-    
-    // Transformer set
-    single<Set<Transformer>> { 
-        setOf(get<UserTransformer>(), get<AuthTransformer>(), get<DataTransformer>()) 
-    }
-    
-    // RouterViewModel configuration
-    single { 
-        RouterViewModelConfig(
-            capacity = Capacity.Custom(256),
-            dispatcher = get(named("ioDispatcher"))
-        )
-    }
-    
-    // ViewModels
-    viewModel { 
-        UserViewModel(
-            transformerSet = get<Set<Transformer>>(),
-            config = get<RouterViewModelConfig>()
-        )
-    }
-}
-
-// ViewModel implementation
-class UserViewModel(
-    transformerSet: Set<Transformer>,
-    config: RouterViewModelConfig
-) : RouterViewModel(transformerSet, config) {
-    
-    val userState = streamDataAsState<UserData>(UserData.Empty)
-    val loadingState = streamDataAsState<LoadingData>(LoadingData.Idle)
-    
-    override fun onEffect(effect: Transmission.Effect) {
-        when (effect) {
-            is NavigationEffect -> handleNavigation(effect)
-            is ErrorEffect -> showError(effect.message)
-        }
-    }
-    
-    fun login(credentials: Credentials) {
-        processSignal(AuthSignal.Login(credentials))
-    }
-}
+val viewModel = viewModel { CartViewModel(cartTransformer(), promotionTransformer()) }
 ```
 
-### Compose Integration
+## Compose
 
 ```kotlin
-// Compose usage with RouterViewModel
 @Composable
-fun UserScreen(
-    viewModel: UserViewModel = hiltViewModel()
-) {
-    val userState by viewModel.userState.collectAsState()
-    val loadingState by viewModel.loadingState.collectAsState()
-    
-    when (loadingState) {
-        is LoadingData.Loading -> LoadingIndicator()
-        is LoadingData.Error -> ErrorMessage(loadingState.message)
-        else -> {
-            UserContent(
-                userData = userState,
-                onLoginClick = { credentials ->
-                    viewModel.login(credentials)
-                }
-            )
-        }
-    }
+fun CartScreen(viewModel: CartViewModel = koinViewModel()) {
+    val cart by viewModel.state.collectAsState()
+
+    CartContent(
+        cart = cart,
+        onApplyPromo = viewModel::applyPromo,
+    )
 }
 ```
 
-## Proguard / R8 Configuration
+`router.state(...)` is a `StateFlow`, so the screen starts from the current value and needs no initial loading state
+of its own.
 
-If you're using ProGuard or R8, add the following rules to your ProGuard configuration:
+## ProGuard / R8
+
+If you use ProGuard or R8, add:
 
 ```proguard
-# Transmission Library
 -keep class com.yigitozgumus.transmission.** { *; }
 -keepclassmembers class * implements com.yigitozgumus.transmission.Transmission { *; }
-
-# RouterViewModel (if using)
--keep class com.yigitozgumus.transmissionviewmodel.** { *; }
 ```
 
-This ensures that your Transmission interfaces and classes are not obfuscated, which is important for reflection-based operations in the library.
+## Older Versions
+
+- **1.6.0 to 1.8.0** were published as `com.trendyol:transmission`, with `com.trendyol.transmission.*` packages.
+- **1.5.0 and earlier** were published on JitPack as `com.github.Trendyol:transmission:<version>`, from the
+  `https://jitpack.io` repository.
+
+To move from 1.x, see [Migrating to 2.0](migration-2.0.md).

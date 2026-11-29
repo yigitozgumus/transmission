@@ -36,7 +36,8 @@ fun `increment bumps the count`() = counterTransformer().test {
 }
 ```
 
-The classic API (`Transformer` subclasses with `configure { }`, `Contract` factories, `RouterViewModel`) keeps working.
+The classic API (`Transformer` subclasses with `configure { }`, `Contract` factories, `RouterViewModel`) is deprecated.
+It keeps working in 2.x; see [Migrating to 2.0](docs/migration-2.0.md) to move to the builder API.
 
 ## Sample App
 

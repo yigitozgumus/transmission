@@ -30,7 +30,9 @@ import kotlinx.coroutines.launch
 data class RouterViewModelConfig(
     val capacity: Capacity = Capacity.Default,
     val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    val identity: Contract.Identity = Contract.identity()
+    val identity: Contract.Identity = Contract.identity(),
+    /** Joins the global router so this router exchanges effects and queries with other registered routers. */
+    val registerToGlobalRouter: Boolean = false,
 )
 
 /**
@@ -136,6 +138,7 @@ abstract class RouterViewModel(
         addLoader(loader)
         addDispatcher(config.dispatcher)
         setCapacity(config.capacity)
+        registerToGlobalRouter(config.registerToGlobalRouter)
     }
 
     /**

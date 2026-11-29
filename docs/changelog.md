@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cross-router effect and query routing through the global router registry.
 - Comprehensive documentation with practical examples.
 - Opt-in JVM benchmarks: `./gradlew :transmission:jvmTest -Pbenchmark`.
+- `RouterViewModelConfig.registerToGlobalRouter`, so ViewModel-owned routers can join the global router.
 - `ContractNotFoundException`, thrown to the caller when a queried data holder or computation exists in no router.
 
 ### Changed
@@ -28,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `process`, `send` and `tryProcess` share one ordered, unbounded router inbox: calls are routed in caller order, and transmissions sent before initialization completes are delivered once the router is ready. `tryProcess` is now all-or-nothing and returns `false` only after `clear()`.
 
 ### Fixed
+- `transmission-test`: tests using a `StandardTestDispatcher` (the default) no longer lose the data and effects of the transmission under test, and multi-step checkpoint flows no longer hang the harness.
+- `transmission-test`: each `checkpointWithArgs` mock now validates only its own checkpoint.
 - A transformer that published many effects to itself deadlocked the router.
 - A transformer stopped processing once about 128 data items were sent with no observer collecting them.
 - A data holder's initial value could be published after its first update.

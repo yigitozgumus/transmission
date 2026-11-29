@@ -14,8 +14,9 @@ internal class CheckpointWithArgsTransformer<A : Any>(
 ) : Transformer(dispatcher = coroutineDispatcher) {
     @OptIn(ExperimentalTransmissionApi::class)
     override val handlers: Handlers = handlers {
-        onSignal<CheckpointWithArgs<A>> {
-            validate(checkpoint, args())
+        onSignal<CheckpointWithArgs<A>> { signal ->
+            // Every CheckpointWithArgs signal reaches every mock (the type argument is erased): act only on ours.
+            if (signal.checkpoint == checkpoint) validate(checkpoint, args())
         }
     }
 }

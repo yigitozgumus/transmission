@@ -18,6 +18,7 @@ import com.trendyol.transmissiontest.computation.ComputationWithArgsTransformer
 import com.trendyol.transmissiontest.data.DataTransformer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
@@ -391,7 +392,12 @@ private constructor(
             addTransformerSet((listOf(transformer) + mockTransformers).toSet())
         }
 
-        runTest {
+        // Share the test scheduler with the router so advanceUntilIdle() can run every transformer to quiescence.
+        runTest((dispatcher as? TestDispatcher) ?: EmptyCoroutineContext) {
+            // Waits until every message has been handled; handlers parked on a checkpoint count as settled.
+            suspend fun settle() {
+                if (dispatcher is TestDispatcher) advanceUntilIdle() else transformer.waitProcessingToFinish()
+            }
             try {
                 val dataChannel = Channel<Transmission.Data>(Channel.UNLIMITED)
                 val effectChannel = Channel<Transmission.Effect>(Channel.UNLIMITED)
@@ -400,7 +406,9 @@ private constructor(
                 val dataCollectorReady = CompletableDeferred<Unit>()
                 val effectCollectorReady = CompletableDeferred<Unit>()
 
-                backgroundScope.launch(dispatcher) {
+                // Foreground children, not backgroundScope: advanceUntilIdle() only runs background work while
+                // foreground work remains, so results still in flight would be lost. Cancelled after collection.
+                val collectors = launch(dispatcher) {
                     launch {
                         router!!.streamData()
                             .onStart { dataCollectorReady.complete(Unit) }
@@ -429,7 +437,7 @@ private constructor(
                         is Transmission.Effect -> router!!.process(it)
                         is Transmission.Signal -> router!!.process(it)
                     }
-                    transformer.waitProcessingToFinish()
+                    settle()
                 }
 
                 // Process the test transmission
@@ -449,14 +457,15 @@ private constructor(
                         is Contract.Checkpoint.WithArgs<*> ->
                             router!!.process(CheckpointWithArgs(it))
                     }
-                    transformer.waitProcessingToFinish()
+                    settle()
                 }
-                transformer.waitProcessingToFinish()
+                settle()
 
                 // Final wait to ensure all data has propagated through the shared data stream
                 advanceUntilIdle()
 
                 // After processing, close channels and collect all data
+                collectors.cancel()
                 dataChannel.close()
                 effectChannel.close()
                 val finalDataStream = dataChannel.consumeAsFlow().toList()

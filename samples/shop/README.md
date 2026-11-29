@@ -31,7 +31,7 @@ platform.
 | Cart | `cart-router`, global | Effects from another router; cross-router computation (`productById`); targeted effects from `PromotionTransformer`; a computation and an execution checkout uses | `cart/CartTransformer.kt`, `cart/PromotionTransformer.kt` |
 | Checkout | `checkout-router`, global | A multi-step flow in one handler with `pauseOn` and `validate`, released by the same transformer; retry after a declined card; cancel; cross-router computation and execution | `checkout/CheckoutTransformer.kt` |
 | Lab | `lab-router`, isolated | 10,000 signals arrive in order; no lost updates on a plain `var`; a throwing handler is reported to `onError` and processing continues; an isolated router cannot reach the cart | `lab/LabTransformers.kt` |
-| Inspector | all | `RouterViewModel` hooks (`onProcessSignal`, `onEffect`, `onData`) | `inspector/` |
+| Inspector | all | Collecting `router.streamData()` / `streamEffect()` from a plain ViewModel | `inspector/` |
 
 Try it:
 
@@ -42,9 +42,13 @@ Try it:
 
 ## How it is put together
 
-- Each screen's ViewModel extends `InspectedRouterViewModel`, a `RouterViewModel` that owns one named router.
-  Catalog, cart and checkout set `registerToGlobalRouter = true`; the lab does not.
-- Transformers are Koin factories (`di/ShopModule.kt`), so each router owns its own instances.
+- Transformers use the builder API: `transformer(Cart) { state(...); on<T> { }; answer(...); handle(...) }`, with
+  each feature's state, queries and commands declared in a `Contracts` object (`Cart`, `Catalog`, `Checkout`).
+- Checkout is one handler that waits for the user's next step with `awaitSignal`.
+- Each screen's ViewModel is a plain `ViewModel` owning a router created with `viewModelScope.router(...)`, which
+  is cleared with the ViewModel. Catalog, cart and checkout call `global()`; the lab does not. A small base class,
+  `InspectedViewModel`, adds the inspector logging.
+- Each ViewModel's router owns its own transformer instances (`di/ShopModule.kt`).
 - The data layer is in memory (`data/`): `FakeProductRepository` and `FakePaymentGateway` add short delays that stand
   in for network calls.
 

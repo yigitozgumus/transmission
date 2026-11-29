@@ -92,7 +92,7 @@ class TransmissionRouter internal constructor(
     }
 
     private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
-    private val routerScope = CoroutineScope(SupervisorJob() + dispatcher + exceptionHandler)
+    internal val routerScope = CoroutineScope(SupervisorJob() + dispatcher + exceptionHandler)
 
     private val _transformerSet: LinkedHashSet<Transformer> = linkedSetOf()
     internal val transformerSet: Set<Transformer> = _transformerSet

@@ -2,19 +2,17 @@ package com.yigitozgumus.transmission.shop.checkout
 
 import com.yigitozgumus.transmission.shop.data.Address
 import com.yigitozgumus.transmission.shop.data.PaymentDetails
-import com.yigitozgumus.transmission.shop.inspector.InspectedRouterViewModel
+import com.yigitozgumus.transmission.shop.inspector.InspectedViewModel
+import com.yigitozgumus.transmission.state
 import com.yigitozgumus.transmission.transformer.Transformer
-import kotlinx.coroutines.flow.StateFlow
 
-class CheckoutViewModel(
-    checkoutTransformer: Transformer,
-) : InspectedRouterViewModel("checkout-router", setOf(checkoutTransformer), global = true) {
+class CheckoutViewModel(checkout: Transformer) : InspectedViewModel("checkout-router", global = true, checkout) {
 
-    val state: StateFlow<CheckoutState> = streamDataAsState(Checkout.state.contract, CheckoutState())
+    val state = router.state(Checkout.state, CheckoutState())
 
-    fun start() = processSignal(CheckoutSignal.Start)
-    fun submitAddress(address: Address) = processSignal(CheckoutSignal.SubmitAddress(address))
-    fun submitPayment(payment: PaymentDetails) = processSignal(CheckoutSignal.SubmitPayment(payment))
-    fun cancel() = processSignal(CheckoutSignal.Cancel)
-    fun reset() = processSignal(CheckoutSignal.Reset)
+    fun start() = send(CheckoutSignal.Start)
+    fun submitAddress(address: Address) = send(CheckoutSignal.SubmitAddress(address))
+    fun submitPayment(payment: PaymentDetails) = send(CheckoutSignal.SubmitPayment(payment))
+    fun cancel() = send(CheckoutSignal.Cancel)
+    fun reset() = send(CheckoutSignal.Reset)
 }

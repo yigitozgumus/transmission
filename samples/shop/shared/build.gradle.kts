@@ -23,7 +23,6 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":transmission"))
-            implementation(project(":transmission-viewmodel"))
 
             api(libs.compose.runtime)
             implementation(libs.compose.foundation)

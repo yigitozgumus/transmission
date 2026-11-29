@@ -1,9 +1,10 @@
 package com.yigitozgumus.transmission.shop.lab
 
 import androidx.lifecycle.viewModelScope
-import com.yigitozgumus.transmission.Transmission
 import com.yigitozgumus.transmission.shop.cart.CartEffect
-import com.yigitozgumus.transmission.shop.inspector.InspectedRouterViewModel
+import com.yigitozgumus.transmission.router.streamData
+import com.yigitozgumus.transmission.shop.inspector.InspectedViewModel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,7 @@ class LabViewModel(
     ordering: OrderingTransformer,
     counter: CounterTransformer,
     resilience: ResilienceTransformer,
-) : InspectedRouterViewModel("lab-router", setOf(ordering, counter, resilience), global = false) {
+) : InspectedViewModel("lab-router", global = false, ordering, counter, resilience) {
 
     private var burstStart: TimeSource.Monotonic.ValueTimeMark? = null
     private var burstSize = 0
@@ -33,11 +34,21 @@ class LabViewModel(
     private val _ordering = MutableStateFlow<OrderingRun?>(null)
     val ordering: StateFlow<OrderingRun?> = _ordering.asStateFlow()
 
-    val counter: StateFlow<CounterRun?> = streamData<CounterResult>()
+    val counter: StateFlow<CounterRun?> = router.streamData<CounterResult>()
         .map { CounterRun(expected = counterExpected, actual = it.value) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val resilience: StateFlow<ResilienceResult?> = streamDataAsState(null)
+    val resilience: StateFlow<ResilienceResult?> = router.streamData<ResilienceResult>()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    init {
+        viewModelScope.launch {
+            router.streamData<OrderingResult>().collect { result ->
+                val elapsed = burstStart?.elapsedNow()?.inWholeMilliseconds ?: 0
+                _ordering.value = OrderingRun(burstSize, result.received, result.outOfOrder, elapsed)
+            }
+        }
+    }
 
     private val _leakAttempts = MutableStateFlow(0)
     val leakAttempts: StateFlow<Int> = _leakAttempts.asStateFlow()
@@ -46,34 +57,26 @@ class LabViewModel(
         burstSize = size
         _ordering.value = null
         burstStart = TimeSource.Monotonic.markNow()
-        repeat(size) { processSignal(LabSignal.Tick(it, size)) }
+        repeat(size) { send(LabSignal.Tick(it, size)) }
     }
 
     fun runCounter(perSource: Int = 5_000) {
         counterExpected = perSource * 2
-        processSignal(LabSignal.ResetCount)
+        send(LabSignal.ResetCount)
         repeat(perSource) {
-            processSignal(LabSignal.Increment)
-            processEffect(IncrementEffect)
+            send(LabSignal.Increment)
+            send(IncrementEffect)
         }
-        processSignal(LabSignal.ReportCount)
+        send(LabSignal.ReportCount)
     }
 
     fun explodeThenPing() {
-        processSignal(LabSignal.Explode)
-        processSignal(LabSignal.Ping)
+        send(LabSignal.Explode)
+        send(LabSignal.Ping)
     }
 
     fun publishToCartFromIsolatedRouter() {
         _leakAttempts.value += 1
-        processEffect(CartEffect.AddItem("croissant"))
-    }
-
-    override fun onData(data: Transmission.Data) {
-        super.onData(data)
-        if (data is OrderingResult) {
-            val elapsed = burstStart?.elapsedNow()?.inWholeMilliseconds ?: 0
-            _ordering.value = OrderingRun(burstSize, data.received, data.outOfOrder, elapsed)
-        }
+        send(CartEffect.AddItem("croissant"))
     }
 }

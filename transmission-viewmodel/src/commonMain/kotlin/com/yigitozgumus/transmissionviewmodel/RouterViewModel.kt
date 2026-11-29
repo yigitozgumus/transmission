@@ -2,6 +2,7 @@ package com.yigitozgumus.transmissionviewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yigitozgumus.transmission.StateHandle
 import com.yigitozgumus.transmission.Transmission
 import com.yigitozgumus.transmission.router.Capacity
 import com.yigitozgumus.transmission.router.StreamOwner
@@ -214,6 +215,17 @@ abstract class RouterViewModel(
      * @param contract The data holder to follow
      * @param initialValue The value until the holder's first published value arrives
      * @param started When to start and stop sharing the flow (default: [SharingStarted.Eagerly])
+     */
+    protected fun <T : Transmission.Data?> streamDataAsState(
+        handle: StateHandle<T>,
+        initialValue: T,
+        started: SharingStarted = SharingStarted.Eagerly
+    ): StateFlow<T> = streamDataAsState(handle.contract, initialValue, started)
+
+    /**
+     * Creates a [StateFlow] holding the latest value of the data holder identified by [contract].
+     *
+     * Classic-API form of the handle-based variant.
      */
     protected fun <T : Transmission.Data?> streamDataAsState(
         contract: Contract.DataHolder<T>,

@@ -193,80 +193,58 @@ val queryHelper: QueryHandler = router.queryHelper
 
 ## Complete Examples
 
-### Counter App from Sample
+### Shop App from Sample
+
+The shop runs four routers, one per screen ViewModel. Catalog, cart and checkout join the global router so they can
+exchange effects and queries; the lab router stays isolated. A small base class owns a named router and reports what
+flows through it to the in-app inspector (`samples/shop/src/commonMain/kotlin/com/trendyol/transmission/shop/inspector/InspectedRouterViewModel.kt`):
 
 ```kotlin
-// From samples/counter
-class CounterModule {
-    fun provideTransmissionRouter(): TransmissionRouter {
-        return TransmissionRouter {
-            addTransformerSet(setOf(
-                Worker("1"),
-                Worker("2"),
-                Worker("3")
-            ))
-        }
-    }
+abstract class InspectedRouterViewModel(
+    private val routerName: String,
+    transformers: Set<Transformer>,
+    global: Boolean,
+) : RouterViewModel(
+    transformerSet = transformers,
+    config = RouterViewModelConfig(
+        identity = Contract.identity(routerName),
+        registerToGlobalRouter = global,
+    ),
+) {
+    override fun onProcessSignal(signal: Transmission.Signal) = log(EntryKind.Signal, signal)
+    override fun onEffect(effect: Transmission.Effect) = log(EntryKind.Effect, effect)
+    override fun onData(data: Transmission.Data) = log(EntryKind.Data, data)
+    // ...
 }
 
-// Usage in UI
-class CounterViewModel(private val router: TransmissionRouter) {
-    
-    val counterData = router.streamData<CounterData>()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = CounterData("Initial")
-        )
-    
-    fun lookup() {
-        router.process(CounterSignal.Lookup)
-    }
+class CartViewModel(
+    cartTransformer: CartTransformer,
+    promotionTransformer: PromotionTransformer,
+) : InspectedRouterViewModel("cart-router", setOf(cartTransformer, promotionTransformer), global = true) {
+
+    // Follows the cart's data holder; starts from its current value even if published before this line ran.
+    val state: StateFlow<CartState> = streamDataAsState(CartContracts.state, CartState())
+
+    fun applyPromo(code: String) = processSignal(CartSignal.ApplyPromo(code))
 }
 ```
 
-### Components App from Sample
+### Wiring with Koin
+
+Transformers are factories, so every ViewModel's router owns its own instances (`samples/shop/src/commonMain/kotlin/com/trendyol/transmission/shop/di/ShopModule.kt`):
 
 ```kotlin
-// From samples/components  
-class ComponentsModule {
-    fun provideTransmissionRouter(): TransmissionRouter {
-        return TransmissionRouter {
-            addTransformerSet(setOf(
-                InputTransformer(defaultDispatcher),
-                ColorPickerTransformer(defaultDispatcher),
-                OutputTransformer(defaultDispatcher),
-                MultiOutputTransformer()
-            ))
-            addDispatcher(defaultDispatcher)
-        }
-    }
+val transformerModule = module {
+    factory { CatalogTransformer(get()) }
+    factory { CartTransformer() }
+    factory { PromotionTransformer() }
+    factory { CheckoutTransformer(get()) }
 }
 
-// Usage with multiple data types
-class ComponentViewModel(private val router: TransmissionRouter) {
-    
-    val uiState = combine(
-        router.streamData<InputUiState>(),
-        router.streamData<OutputCalculationResult>()
-    ) { inputState, outputResult ->
-        SampleScreenUiState(
-            inputState = inputState,
-            outputResult = outputResult
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SampleScreenUiState()
-    )
-    
-    fun updateInput(value: String) {
-        router.process(InputSignal.InputUpdate(value))
-    }
-    
-    fun selectColor(color: Color) {
-        router.process(ColorPickerSignal.ColorSelected(color))
-    }
+val viewModelModule = module {
+    viewModel { CatalogViewModel(get()) }
+    viewModel { CartViewModel(get(), get()) }
+    viewModel { CheckoutViewModel(get()) }
 }
 ```
 
@@ -559,7 +537,8 @@ class FeatureViewModel : RouterViewModel(
 data class RouterViewModelConfig(
     val capacity: Capacity = Capacity.Default,           // Buffer capacity
     val dispatcher: CoroutineDispatcher = Dispatchers.Default, // Coroutine dispatcher
-    val identity: Contract.Identity = Contract.identity()       // Router identity
+    val identity: Contract.Identity = Contract.identity(),      // Router identity
+    val registerToGlobalRouter: Boolean = false,                // Join the global router
 )
 ```
 
@@ -581,17 +560,24 @@ class MyViewModel : RouterViewModel(transformers, config) {
 
 ### StateFlow Creation
 
+State helpers share in `viewModelScope` and start eagerly, so data published while the UI is not collecting is not
+missed. Prefer the contract-based variant for data holders: it follows one holder and starts from its current value.
+
 ```kotlin
 class ShoppingViewModel : RouterViewModel(shoppingTransformers) {
-    // Automatic StateFlow conversion
-    val cartState = streamDataAsState<CartData>(CartData.Empty)
+    // Follows one data holder; starts from its current value
+    val cartState = streamDataAsState(CartContracts.state, CartData.Empty)
+
+    // Latest data of a type, from any transformer
     val productsState = streamDataAsState<ProductListData>(ProductListData.Loading)
-    val checkoutState = streamDataAsState<CheckoutData>(CheckoutData.Idle)
-    
+
+    // Nullable: empty until the first result is published
+    val lastReceipt = streamDataAsState<ReceiptData?>(null)
+
     // Custom sharing behavior
     val userPreferences = streamDataAsState<UserPreferencesData>(
         initialValue = UserPreferencesData.Default,
-        started = SharingStarted.Eagerly
+        started = SharingStarted.WhileSubscribed(5_000)
     )
 }
 ```
@@ -725,6 +711,7 @@ class MyViewModel : RouterViewModel(
     transformers = myTransformers,
     config = defaultRouterConfig()
 )
+```
 
 ## Comparison: Direct Router vs RouterViewModel
 

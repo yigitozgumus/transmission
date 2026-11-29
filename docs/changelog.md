@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opt-in JVM benchmarks: `./gradlew :transmission:jvmTest -Pbenchmark`.
 - `RouterViewModel.streamDataAsState(contract, initialValue)`: state that follows one data holder.
 - `RouterViewModelConfig.registerToGlobalRouter`, so ViewModel-owned routers can join the global router.
+- Shop sample (`samples/shop`, Android, desktop and iOS), replacing the counter and components samples. It covers data holders, cross-router effects and queries, targeted effects, checkpoints, error isolation and router isolation, with a live inspector.
 - `ContractNotFoundException`, thrown to the caller when a queried data holder or computation exists in no router.
 
 ### Changed

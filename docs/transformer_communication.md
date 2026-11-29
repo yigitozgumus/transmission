@@ -351,63 +351,29 @@ sealed class OrderState : Transmission.Data {
 }
 ```
 
-## Examples from Samples
+## Example from the Shop Sample
 
-### Components Sample Communication
+The shop uses every communication style, across three globally registered routers:
+
+| From | To | How | Why |
+| --- | --- | --- | --- |
+| Catalog | Cart | `publish(CartEffect.AddItem(id))`, a broadcast effect crossing routers | Add a product to the cart |
+| Cart | Catalog | `compute(CatalogContracts.productById, id)`, a cached cross-router computation | Price the product |
+| Promotions | Cart | `send(PromoEffect.Applied(promo), CartContracts.identity)`, a targeted effect | Only the cart needs the outcome |
+| Checkout | Cart | `compute(CartContracts.summary)` | Read the cart before checkout |
+| Checkout | Cart | `execute(CartContracts.clear)` | Empty the cart after the order |
+| Checkout | Checkout | `pauseOn(...)` / `validate(...)` | Wait for the address and payment steps |
 
 ```kotlin
-@OptIn(ExperimentalTransmissionApi::class)
-class InputTransformer : Transformer() {
-    private val holder = dataHolder(InputUiState(), holderContract)
-
-    override val computations: Computations = computations {
-        register(writtenInputContract) {
-            delay(1.seconds)
-            WrittenInput(holder.getValue().writtenText)
-        }
-        register(writtenInputWithArgs) {
-            WrittenInput(it)
-        }
-    }
-
-    override val handlers: Handlers = handlers {
-        onSignal<InputSignal.InputUpdate> { signal ->
-            holder.update { it.copy(writtenText = signal.value) }
-            
-            // Checkpoint-based communication
-            val color = pauseOn(colorCheckpoint)
-            
-            // Send effect to specific transformer
-            send(
-                effect = ColorPickerEffect.SelectedColorUpdate(color),
-                identity = multiOutputTransformerIdentity
-            )
-            
-            // Broadcast effect to all listeners
-            publish(effect = InputEffect.InputUpdate(signal.value))
-        }
-        
-        onEffect<ColorPickerEffect.BackgroundColorUpdate> { effect ->
-            validate(colorCheckpoint, effect.color)
-            holder.update { it.copy(backgroundColor = effect.color) }
-        }
-    }
-}
-
-class ColorPickerTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<ColorPickerSignal.ColorSelected> { signal ->
-            // Respond to color selection
-            publish(ColorPickerEffect.BackgroundColorUpdate(signal.color))
-        }
-        
-        onEffect<ColorPickerEffect.SelectedColorUpdate> { effect ->
-            // Handle incoming color update from InputTransformer
-            processSelectedColor(effect.color)
-        }
-    }
+// CartTransformer: an effect from the catalog router, priced through the catalog's computation
+onEffect<CartEffect.AddItem> { effect ->
+    val product = compute(CatalogContracts.productById, effect.productId) ?: return@onEffect
+    state.update { cart -> /* add or increment the line */ cart }
 }
 ```
+
+The lab router does not join the global router. Publishing the same `CartEffect.AddItem` from it leaves the cart
+untouched, which the sample's Lab screen demonstrates.
 
 ## Advanced Communication Patterns
 

@@ -250,49 +250,31 @@ class FlowControlTransformer : Transformer() {
 }
 ```
 
-## Examples from Samples
+## Example from the Shop Sample
 
-### Counter Sample
+Each feature publishes what it offers to other transformers as contracts in one object. Debug names make errors such
+as `ContractNotFoundException` readable:
 
 ```kotlin
-// From samples/counter
-val lookUpAndReturn = Contract.computationWithArgs<String, String>()
-
-class Worker(val id: String) : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<CounterSignal.Lookup> {
-            // Use computation contract to get data from another transformer
-            send(CounterData("Transformer $id updated data to ${compute(lookUpAndReturn, id)}"))
-        }
-    }
+object CatalogContracts {
+    val identity = Contract.identity("catalog")
+    val state = Contract.dataHolder<CatalogState>("catalogState")
+    // Cached per product id: the cart resolves prices through it from another router.
+    val productById = Contract.computationWithArgs<String, Product?>(useCache = true, debugName = "productById")
 }
-```
 
-### Components Sample
+object CartContracts {
+    val identity = Contract.identity("cart")
+    val state = Contract.dataHolder<CartState>("cartState")
+    val summary = Contract.computation<CartState>(debugName = "cartSummary")
+    val clear = Contract.execution("clearCart")
+}
 
-```kotlin
-// From samples/components/input/InputTransformer
-@OptIn(ExperimentalTransmissionApi::class)
-class InputTransformer : Transformer() {
-    
-    private val holder = dataHolder(InputUiState(), holderContract)
-
-    override val computations: Computations = computations {
-        register(writtenInputContract) {
-            delay(1.seconds)
-            WrittenInput(holder.getValue().writtenText)
-        }
-        register(writtenInputWithArgs) {
-            WrittenInput(it)
-        }
-    }
-    
-    companion object {
-        val writtenInputWithArgs = Contract.computationWithArgs<String, WrittenInput>()
-        val writtenInputContract = Contract.computation<WrittenInput>()
-        val holderContract = Contract.dataHolder<InputUiState>()
-        val colorCheckpoint = Contract.checkpointWithArgs<Color>()
-    }
+object CheckoutContracts {
+    val identity = Contract.identity("checkout")
+    val state = Contract.dataHolder<CheckoutState>("checkoutState")
+    val address = Contract.checkpointWithArgs<StepInput<Address>>("address")
+    val payment = Contract.checkpointWithArgs<StepInput<PaymentDetails>>("payment")
 }
 ```
 

@@ -1,6 +1,22 @@
 # Transmission
 
-Transmission is an experimental asynchronous communication library for Kotlin Multiplatform projects. It helps business-logic components communicate through typed **Signals**, **Effects**, **Data**, and contract-based queries without holding direct references to each other.
+Transmission is a Kotlin Multiplatform library for asynchronous communication between business-logic components.
+Components talk through typed **Signals**, **Effects**, **Data** and contract-based queries, without holding
+references to each other.
+
+```kotlin
+dependencies {
+    implementation("com.yigitozgumus:transmission:2.0.0-beta01")
+    implementation("com.yigitozgumus:transmission-viewmodel:2.0.0-beta01") // optional
+    testImplementation("com.yigitozgumus:transmission-test:2.0.0-beta01")   // optional
+}
+```
+
+!!! note "New in 2.0"
+    Each transformer processes its messages one at a time and in order, so plain `var` state inside a transformer is
+    safe; a failing handler no longer stops a transformer; routers are isolated unless they opt in to the global
+    router; and queries are answered directly, about 50 times faster. 2.0 moves to the `com.yigitozgumus` group and
+    packages. See [Migrating to 2.0](migration-2.0.md).
 
 ## Quick Start
 
@@ -59,6 +75,8 @@ router.streamData<CounterData>().collect { data ->
 - **[Contracts](contracts.md)** - Type-safe inter-transformer contracts
 - **[Transformer Communication](transformer_communication.md)** - Effects, computations, executions, and checkpoints
 - **[Testing](testing.md)** - Testing strategies and utilities
+- **[Sample App](sample.md)** - A shop app for Android, desktop and iOS that uses every feature
+- **[Migrating to 2.0](migration-2.0.md)** - New coordinates, packages and behaviour changes
 
 ## API Reference
 

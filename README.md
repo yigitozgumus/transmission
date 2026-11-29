@@ -42,7 +42,7 @@ error isolation, and a live inspector. Run it on desktop with `./gradlew :sample
 
 ## Documentation
 
-- **Online Documentation**: <https://trendyol.github.io/transmission/>
+- **Online Documentation**: <https://yigitozgumus.github.io/transmission/>
 - **Getting Started**: [docs/api-overview.md](docs/api-overview.md)
 - **Setup Guide**: [docs/setup.md](docs/setup.md)
 - **Generate Locally**: `./gradlew generateDocs`

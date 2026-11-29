@@ -94,7 +94,7 @@ dependencies {
 }
 ```
 
-Replace `<latest-version>` with the latest version from [GitHub Releases](https://github.com/Trendyol/transmission/releases).
+Replace `<latest-version>` with the latest version from [GitHub Releases](https://github.com/yigitozgumus/transmission/releases).
 
 ## Project Structure
 

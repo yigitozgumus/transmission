@@ -61,8 +61,8 @@ https://<username>.github.io/<repository-name>/api/0.x/
 
 For the Transmission library:
 ```
-Main site: https://trendyol.github.io/transmission/
-API docs:  https://trendyol.github.io/transmission/api/0.x/
+Main site: https://yigitozgumus.github.io/transmission/
+API docs:  https://yigitozgumus.github.io/transmission/api/0.x/
 ```
 
 ## 🔧 Local Development

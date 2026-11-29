@@ -1,7 +1,7 @@
 package com.yigitozgumus.transmission.shop.checkout
 
 import com.yigitozgumus.transmission.ExperimentalTransmissionApi
-import com.yigitozgumus.transmission.shop.cart.CartContracts
+import com.yigitozgumus.transmission.shop.cart.Cart
 import com.yigitozgumus.transmission.shop.data.PaymentDeclinedException
 import com.yigitozgumus.transmission.shop.data.PaymentGateway
 import com.yigitozgumus.transmission.transformer.Transformer
@@ -30,7 +30,7 @@ class CheckoutTransformer(
             onSignal<CheckoutSignal.Start> {
                 if (state.getValue().step != CheckoutStep.Idle) return@onSignal
                 // Reads the cart from the cart router.
-                val cart = compute(CartContracts.summary)
+                val cart = compute(Cart.summary.contract)
                 if (cart.lines.isEmpty()) {
                     state.update { CheckoutState(message = "Your cart is empty.") }
                     return@onSignal
@@ -56,7 +56,7 @@ class CheckoutTransformer(
                         continue
                     }
                     // Empties the cart in the cart router, then tells everyone the order is placed.
-                    execute(CartContracts.clear)
+                    execute(Cart.clear.contract)
                     publish(CheckoutEffect.OrderPlaced(orderId, cart.totalCents))
                     state.update { it.copy(step = CheckoutStep.Confirmed(orderId)) }
                     return@onSignal

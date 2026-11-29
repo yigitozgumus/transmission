@@ -2,12 +2,12 @@ package com.yigitozgumus.transmission.shop
 
 import com.yigitozgumus.transmission.router.TransmissionRouter
 import com.yigitozgumus.transmission.router.builder.TransmissionRouter
-import com.yigitozgumus.transmission.shop.cart.CartContracts
+import com.yigitozgumus.transmission.shop.cart.Cart
 import com.yigitozgumus.transmission.shop.cart.CartSignal
-import com.yigitozgumus.transmission.shop.cart.CartTransformer
-import com.yigitozgumus.transmission.shop.cart.PromotionTransformer
+import com.yigitozgumus.transmission.shop.cart.cartTransformer
+import com.yigitozgumus.transmission.shop.cart.promotionTransformer
 import com.yigitozgumus.transmission.shop.catalog.CatalogSignal
-import com.yigitozgumus.transmission.shop.catalog.CatalogTransformer
+import com.yigitozgumus.transmission.shop.catalog.catalogTransformer
 import com.yigitozgumus.transmission.shop.checkout.CheckoutContracts
 import com.yigitozgumus.transmission.shop.checkout.CheckoutSignal
 import com.yigitozgumus.transmission.shop.checkout.CheckoutStep
@@ -45,8 +45,8 @@ class ShopFlowTest {
 
     @Test
     fun `catalog, cart and checkout cooperate across routers`() = runTest(dispatcher) {
-        val catalog = router("catalog", true, CatalogTransformer(FakeProductRepository(), dispatcher), dispatcher = dispatcher)
-        val cart = router("cart", true, CartTransformer(dispatcher), PromotionTransformer(dispatcher), dispatcher = dispatcher)
+        val catalog = router("catalog", true, catalogTransformer(FakeProductRepository(), dispatcher), dispatcher = dispatcher)
+        val cart = router("cart", true, cartTransformer(dispatcher), promotionTransformer(dispatcher), dispatcher = dispatcher)
         val checkout = router("checkout", true, CheckoutTransformer(FakePaymentGateway(), dispatcher), dispatcher = dispatcher)
 
         catalog.process(CatalogSignal.Load)
@@ -56,7 +56,7 @@ class ShopFlowTest {
         cart.process(CartSignal.ApplyPromo("SAVE10"))
         advanceUntilIdle()
 
-        val filled = cart.queryHelper.getData(CartContracts.state)!!
+        val filled = cart.queryHelper.getData(Cart.state.contract)!!
         assertEquals(3, filled.itemCount)
         assertEquals((2 * 1450 + 250) * 90 / 100L, filled.totalCents)
 
@@ -68,18 +68,18 @@ class ShopFlowTest {
         advanceUntilIdle()
 
         assertEquals(CheckoutStep.Confirmed("TS-1001"), checkout.queryHelper.getData(CheckoutContracts.state)!!.step)
-        assertEquals(0, cart.queryHelper.getData(CartContracts.state)!!.itemCount)
+        assertEquals(0, cart.queryHelper.getData(Cart.state.contract)!!.itemCount)
     }
 
     @Test
     fun `an isolated router cannot reach the cart`() = runTest(dispatcher) {
-        val cart = router("cart", true, CartTransformer(dispatcher), dispatcher = dispatcher)
-        router("catalog", true, CatalogTransformer(FakeProductRepository(), dispatcher), dispatcher = dispatcher)
+        val cart = router("cart", true, cartTransformer(dispatcher), dispatcher = dispatcher)
+        router("catalog", true, catalogTransformer(FakeProductRepository(), dispatcher), dispatcher = dispatcher)
         val lab = router("lab", false, CounterTransformer(dispatcher), dispatcher = dispatcher)
 
         lab.process(com.yigitozgumus.transmission.shop.cart.CartEffect.AddItem("espresso"))
         advanceUntilIdle()
 
-        assertEquals(0, cart.queryHelper.getData(CartContracts.state)!!.itemCount)
+        assertEquals(0, cart.queryHelper.getData(Cart.state.contract)!!.itemCount)
     }
 }

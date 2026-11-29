@@ -19,6 +19,13 @@ package com.yigitozgumus.transmission
  * @see Data for application state and final processed data
  */
 sealed interface Transmission {
+
+    /**
+     * Anything a transformer can handle: a [Signal] from outside the router or an [Effect] from another transformer.
+     *
+     * Used by `on<T>` in the [transformer] builder, which accepts either kind.
+     */
+    sealed interface Message : Transmission
     /**
      * Represents user inputs and external events that trigger processing in the system.
      * 
@@ -44,7 +51,7 @@ sealed interface Transmission {
      * @see TransmissionRouter.process for processing signals
      * @see com.yigitozgumus.transmission.transformer.handler.onSignal for handling signals
      */
-    interface Signal : Transmission
+    interface Signal : Message
 
     /**
      * Represents side effects and inter-transformer communications within the system.
@@ -70,7 +77,7 @@ sealed interface Transmission {
      * @see com.yigitozgumus.transmission.transformer.handler.CommunicationScope.publish for broadcasting effects
      * @see com.yigitozgumus.transmission.transformer.handler.onEffect for handling effects
      */
-    interface Effect : Transmission
+    interface Effect : Message
 
     /**
      * Represents the final processed data that holds the current application state.

@@ -15,7 +15,7 @@ import com.yigitozgumus.transmission.transformer.request.computation.Computation
 import com.yigitozgumus.transmission.transformer.request.computation.Computations
 import com.yigitozgumus.transmission.transformer.request.execution.ExecutionRegistry
 import com.yigitozgumus.transmission.transformer.request.execution.Executions
-import com.yigitozgumus.transmission.transformer.dataholder.TransmissionDataHolderImpl
+import com.yigitozgumus.transmission.transformer.dataholder.PublishesInitialValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.isActive
 import kotlin.concurrent.Volatile
@@ -108,7 +108,7 @@ open class Transformer(
     @Volatile
     private var effectSink: ((TransmissionEnvelope<Transmission.Effect>) -> Unit)? = null
 
-    internal val dataHolders = mutableListOf<TransmissionDataHolderImpl<*>>()
+    internal val dataHolders = mutableListOf<PublishesInitialValue>()
 
     private var checkpointProvider: () -> CheckpointTracker? = { null }
     private var queryManagerProvider: () -> QueryManager? = { null }

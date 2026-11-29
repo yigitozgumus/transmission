@@ -3,7 +3,7 @@
 package com.yigitozgumus.transmission.shop
 
 import com.yigitozgumus.transmission.ExperimentalTransmissionApi
-import com.yigitozgumus.transmission.shop.cart.CartContracts
+import com.yigitozgumus.transmission.shop.cart.Cart
 import com.yigitozgumus.transmission.shop.cart.CartLine
 import com.yigitozgumus.transmission.shop.cart.CartState
 import com.yigitozgumus.transmission.shop.checkout.CheckoutContracts
@@ -36,7 +36,7 @@ class CheckoutTransformerTest {
     @Test
     fun `address then payment places the order`() {
         sut().test(dispatcher)
-            .computation(CartContracts.summary) { cart }
+            .computation(Cart.summary.contract) { cart }
             .checkpointWithArgs(CheckoutContracts.address, StepInput.Submitted(address))
             .checkpointWithArgs(CheckoutContracts.payment, StepInput.Submitted(goodCard))
             .testSignal(CheckoutSignal.Start) {
@@ -50,7 +50,7 @@ class CheckoutTransformerTest {
     @Test
     fun `a declined card returns to the payment step`() {
         sut().test(dispatcher)
-            .computation(CartContracts.summary) { cart }
+            .computation(Cart.summary.contract) { cart }
             .checkpointWithArgs(CheckoutContracts.address, StepInput.Submitted(address))
             .checkpointWithArgs(CheckoutContracts.payment, StepInput.Submitted(declinedCard))
             .testSignal(CheckoutSignal.Start) {
@@ -63,7 +63,7 @@ class CheckoutTransformerTest {
     @Test
     fun `cancelling at the address step ends checkout`() {
         sut().test(dispatcher)
-            .computation(CartContracts.summary) { cart }
+            .computation(Cart.summary.contract) { cart }
             .checkpointWithArgs(CheckoutContracts.address, StepInput.Cancelled)
             .testSignal(CheckoutSignal.Start) {
                 assertEquals(CheckoutState(message = "Checkout cancelled."), lastData<CheckoutState>())
@@ -73,7 +73,7 @@ class CheckoutTransformerTest {
     @Test
     fun `an empty cart cannot be checked out`() {
         sut().test(dispatcher)
-            .computation(CartContracts.summary) { CartState() }
+            .computation(Cart.summary.contract) { CartState() }
             .testSignal(CheckoutSignal.Start) {
                 assertEquals(CheckoutState(message = "Your cart is empty."), lastData<CheckoutState>())
             }

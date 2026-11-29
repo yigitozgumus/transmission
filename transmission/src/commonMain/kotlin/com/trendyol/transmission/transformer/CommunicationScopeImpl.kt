@@ -7,19 +7,18 @@ import com.trendyol.transmission.router.TransmissionEnvelope
 import com.trendyol.transmission.transformer.handler.CommunicationScope
 import com.trendyol.transmission.transformer.request.Contract
 import com.trendyol.transmission.transformer.request.TransformerQueryDelegate
-import kotlinx.coroutines.channels.Channel
 
 @OptIn(ExperimentalTransmissionApi::class)
 internal class CommunicationScopeImpl(
-    private val effectChannel: Channel<TransmissionEnvelope<Transmission.Effect>>,
-    private val dataChannel: Channel<TransmissionEnvelope<Transmission.Data>>,
+    private val emitData: (TransmissionEnvelope<Transmission.Data>) -> Unit,
+    private val emitEffect: (TransmissionEnvelope<Transmission.Effect>) -> Unit,
     private val queryDelegate: TransformerQueryDelegate,
     private val sourceIdentity: Contract.Identity,
 ) : CommunicationScope {
 
     override suspend fun <D : Transmission.Data> send(data: D?) {
         data?.let {
-            dataChannel.send(
+            emitData(
                 TransmissionEnvelope(
                     payload = it,
                     source = sourceIdentity,
@@ -29,7 +28,7 @@ internal class CommunicationScopeImpl(
     }
 
     override suspend fun <D : Any> sendPayload(payload: D) {
-        effectChannel.send(
+        emitEffect(
             TransmissionEnvelope(
                 payload = RouterEffectWithType<D>(payload),
                 source = sourceIdentity,
@@ -41,7 +40,7 @@ internal class CommunicationScopeImpl(
         effect: E,
         identity: Contract.Identity
     ) {
-        effectChannel.send(
+        emitEffect(
             TransmissionEnvelope(
                 payload = effect,
                 source = sourceIdentity,
@@ -51,7 +50,7 @@ internal class CommunicationScopeImpl(
     }
 
     override suspend fun <E : Transmission.Effect> publish(effect: E) {
-        effectChannel.send(
+        emitEffect(
             TransmissionEnvelope(
                 payload = effect,
                 source = sourceIdentity,

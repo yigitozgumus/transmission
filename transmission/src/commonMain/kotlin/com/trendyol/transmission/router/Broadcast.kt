@@ -1,6 +1,7 @@
 package com.trendyol.transmission.router
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.SharedFlow
@@ -16,10 +17,11 @@ interface Broadcast<T> {
 
 internal fun <T> CoroutineScope.createBroadcast(
     sharingStarted: SharingStarted = SharingStarted.WhileSubscribed(),
-    capacity: Capacity = Capacity.Default
+    capacity: Capacity = Capacity.Default,
+    onBufferOverflow: BufferOverflow = BufferOverflow.SUSPEND,
 ): Broadcast<T> = object : Broadcast<T> {
 
-    private val _source = Channel<T>(capacity = capacity.value)
+    private val _source = Channel<T>(capacity = capacity.value, onBufferOverflow = onBufferOverflow)
     override val producer: SendChannel<T> = _source
 
     override val output by lazy {

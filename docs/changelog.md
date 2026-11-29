@@ -20,9 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** a computation that throws now fails the caller's `compute(...)` with the same exception instead of returning `null`. The owner's `onError` is still called.
 - **Breaking:** handlers can no longer be changed after a transformer is bound to a router; doing so throws `IllegalStateException` instead of being silently ignored.
 - `configure { onSignal<T> { } }` and `onEffect<T>` now stack when called more than once for the same type, as documented, instead of replacing the earlier handler.
+- Each transformer now processes signals, effects and executions through one mailbox, one at a time and in arrival order. Previously signal and effect handlers of the same transformer ran in parallel, and executions ran outside the transformer.
+- `send(data)`, `publish(effect)` and `execute(...)` no longer suspend. Effects go straight into the target transformers' mailboxes.
+- **Breaking:** observer streams (`streamData`, `streamEffect`) no longer apply backpressure to transformers. Up to `Capacity` items are kept for observers that have not subscribed yet or are behind; beyond that the oldest are dropped. Use `Capacity.Unlimited` to never drop.
 - `process`, `send` and `tryProcess` share one ordered, unbounded router inbox: calls are routed in caller order, and transmissions sent before initialization completes are delivered once the router is ready. `tryProcess` is now all-or-nothing and returns `false` only after `clear()`.
 
 ### Fixed
+- A transformer that published many effects to itself deadlocked the router.
+- A transformer stopped processing once about 128 data items were sent with no observer collecting them.
+- A data holder's initial value could be published after its first update.
+- A handler waiting on a checkpoint could never be released by its own transformer's later signals.
+- Signal throughput improved from about 2–3.6M to 3.3–7.7M messages/s, and effects from about 0.9M to 1.4M/s (JVM, real dispatcher).
 - A handler exception no longer stops the transformer from processing later signals and effects; it is reported through `onError`.
 - Several handlers waiting on the same checkpoint are now released one per validation, in arrival order, instead of all but the latest waiting forever.
 - A transformer querying a contract owned by another global router no longer hangs.

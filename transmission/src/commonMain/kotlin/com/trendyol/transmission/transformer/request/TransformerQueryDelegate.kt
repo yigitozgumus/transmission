@@ -8,6 +8,7 @@ import com.trendyol.transmission.router.Capacity
 import com.trendyol.transmission.transformer.checkpoint.CheckpointHandler
 import com.trendyol.transmission.transformer.checkpoint.CheckpointTracker
 import com.trendyol.transmission.transformer.checkpoint.CheckpointValidator
+import com.trendyol.transmission.transformer.HandlerParker
 import com.trendyol.transmission.transformer.handler.CommunicationScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ internal class TransformerQueryDelegate(
     identity: Contract.Identity,
     capacity: Capacity,
     scope: CoroutineScope,
+    private val parker: HandlerParker,
 ) {
     val outGoingQuery: Channel<QueryType> = Channel(capacity = capacity.value)
     private val pendingQueries = mutableMapOf<String, CompletableDeferred<QueryResult>>()
@@ -73,7 +75,8 @@ internal class TransformerQueryDelegate(
         val tracker = tracker()
         tracker.register(identifier, contracts, validator)
         try {
-            return completion.await()
+            // Waiting on a checkpoint gives up the transformer's turn, so its own later messages can validate it.
+            return parker.park(completion)
         } finally {
             withContext(NonCancellable) { tracker.remove(identifier) }
         }

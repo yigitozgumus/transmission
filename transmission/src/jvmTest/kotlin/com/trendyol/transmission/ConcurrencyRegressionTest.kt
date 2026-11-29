@@ -14,7 +14,12 @@ import com.trendyol.transmission.transformer.request.ContractNotFoundException
 import com.trendyol.transmission.transformer.transformer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.yield
+import com.trendyol.transmission.router.streamData
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -36,6 +41,8 @@ class ConcurrencyRegressionTest {
     private data class Other(val i: Int) : Transmission.Signal
     private object Start : Transmission.Signal
     private object Ping : Transmission.Effect
+    private data class Bump(val i: Int) : Transmission.Effect
+    private data class Value(val v: Int) : Transmission.Data
 
     private val routers = mutableListOf<TransmissionRouter>()
 
@@ -242,5 +249,186 @@ class ConcurrencyRegressionTest {
             target.configure { onSignal<Other> { } }
         }
         Unit
+    }
+
+    // ---- P8: one mailbox per transformer ----
+
+    @Test
+    fun `signal and effect handlers of one transformer never run concurrently`() = runBlocking {
+        repeat(10) {
+            var counter = 0
+            val done = AtomicInteger()
+            val sut = router(
+                transformer {
+                    onSignal<Numbered> { repeat(200) { counter++ }; done.incrementAndGet() }
+                    onEffect<Bump> { repeat(200) { counter++ }; done.incrementAndGet() }
+                }
+            )
+            sut.ready()
+
+            repeat(500) { sut.send(Numbered(it)); sut.send(Bump(it)) }
+            awaitCount(done, 1000, timeoutMs = 10_000)
+
+            assertEquals(1000 * 200, counter)
+            sut.clear()
+        }
+    }
+
+    @Test
+    fun `executions run serialized with the owner's handlers and in call order`() = runBlocking {
+        repeat(10) {
+            var counter = 0
+            val order = Collections.synchronizedList(mutableListOf<Int>())
+            val execution = Contract.executionWithArgs<Int>()
+            val done = AtomicInteger()
+            val owner = transformer {
+                onSignal<Numbered> { repeat(200) { counter++ }; done.incrementAndGet() }
+                execution(execution) { i -> repeat(200) { counter++ }; order += i; done.incrementAndGet() }
+            }
+            val caller = transformer { onSignal<Start> { repeat(500) { execute(execution, it) } } }
+            val sut = router(owner, caller)
+            sut.ready()
+
+            sut.send(Start)
+            repeat(500) { sut.send(Numbered(it)) }
+            awaitCount(done, 1000, timeoutMs = 10_000)
+
+            assertEquals(1000 * 200, counter)
+            assertEquals((0 until 500).toList(), order.toList())
+            sut.clear()
+        }
+    }
+
+    @Test
+    fun `publishing many effects to itself does not deadlock`() = runBlocking {
+        val received = AtomicInteger()
+        val sut = router(
+            transformer {
+                onSignal<Start> { repeat(5_000) { publish(Ping) } }
+                onEffect<Ping> { received.incrementAndGet() }
+            }
+        )
+        sut.ready()
+
+        sut.send(Start)
+        awaitCount(received, 5_000)
+
+        assertEquals(5_000, received.get())
+    }
+
+    @Test
+    fun `transformer keeps processing when nobody collects its data`() = runBlocking {
+        val handled = AtomicInteger()
+        val sut = router(
+            transformer {
+                onSignal<Start> { repeat(5_000) { send(Value(it)) } }
+                onSignal<Numbered> { handled.incrementAndGet() }
+            }
+        )
+        sut.ready()
+
+        sut.send(Start)
+        sut.send(Numbered(0))
+        awaitCount(handled, 1)
+
+        assertEquals(1, handled.get())
+    }
+
+    @Test
+    fun `initial data holder value is always published before its first update`() = runBlocking {
+        repeat(100) {
+            val sut = router(
+                transformer {
+                    val holder = dataHolder(Value(0))
+                    onSignal<Numbered> { signal -> holder.update { Value(signal.i) } }
+                }
+            )
+            val received = async { sut.streamData<Value>().take(2).toList() }
+            yield()
+            sut.ready()
+
+            sut.send(Numbered(1))
+
+            assertEquals(listOf(Value(0), Value(1)), withTimeout(3_000) { received.await() })
+            sut.clear()
+        }
+    }
+
+    @Test
+    fun `a handler waiting on a checkpoint can be released by its own transformer`() = runBlocking {
+        val checkpoint = Contract.checkpoint()
+        val resumed = AtomicInteger()
+        val sut = router(
+            transformer {
+                onSignal<Start> { pauseOn(checkpoint); resumed.incrementAndGet() }
+                onSignal<Numbered> { validate(checkpoint) }
+            }
+        )
+        sut.ready()
+
+        sut.send(Start)
+        sut.send(Numbered(0))
+        awaitCount(resumed, 1)
+
+        assertEquals(1, resumed.get())
+    }
+
+    @Test
+    fun `a handler can wait on checkpoints more than once`() = runBlocking {
+        val first = Contract.checkpoint()
+        val second = Contract.checkpoint()
+        val steps = Collections.synchronizedList(mutableListOf<String>())
+        val done = AtomicInteger()
+        val sut = router(
+            transformer {
+                onSignal<Start> {
+                    steps += "start"; pauseOn(first)
+                    steps += "after-first"; pauseOn(second)
+                    steps += "after-second"; done.incrementAndGet()
+                }
+                onSignal<Numbered> { signal ->
+                    steps += "validate-${signal.i}"
+                    validate(if (signal.i == 1) first else second)
+                }
+            }
+        )
+        sut.ready()
+
+        sut.send(Start)
+        sut.send(Numbered(1))
+        sut.send(Numbered(2))
+        awaitCount(done, 1)
+
+        assertEquals(listOf("start", "validate-1", "after-first", "validate-2", "after-second"), steps.toList())
+    }
+
+    @Test
+    fun `a resumed handler stays exclusive with other handlers`() = runBlocking {
+        repeat(10) {
+            val checkpoint = Contract.checkpoint()
+            var counter = 0
+            val done = AtomicInteger()
+            val sut = router(
+                transformer {
+                    onSignal<Start> {
+                        pauseOn(checkpoint)
+                        repeat(10_000) { counter++ }
+                        done.incrementAndGet()
+                    }
+                    onSignal<Numbered> { repeat(200) { counter++ }; done.incrementAndGet() }
+                },
+                transformer { onEffect<Ping> { validate(checkpoint) } },
+            )
+            sut.ready()
+
+            sut.send(Start)
+            delay(50) // a validation that arrives before anyone waits is dropped by design
+            sut.send(Ping)
+            repeat(300) { sut.send(Numbered(it)) }
+            awaitCount(done, 301, timeoutMs = 10_000)
+
+            assertEquals(10_000 + 300 * 200, counter)
+            sut.clear()
+        }
     }
 }

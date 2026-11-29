@@ -157,7 +157,11 @@ internal class QueryManager(
         }
     }
 
-    private fun processQuery(query: QueryType, allowGlobalFallback: Boolean = true) = queryScope.launch {
+    /**
+     * Executions are handed to their owner's mailbox synchronously, so `execute` calls keep their call order and run
+     * serialized with the owner's handlers. Data and computation queries are answered concurrently.
+     */
+    private fun processQuery(query: QueryType, allowGlobalFallback: Boolean = true) {
         when (query) {
             is QueryType.Computation<*> -> processComputationQuery(query, allowGlobalFallback)
             is QueryType.Data<*> -> processDataQuery(query, allowGlobalFallback)
@@ -269,33 +273,33 @@ internal class QueryManager(
     private fun processExecution(
         query: QueryType.Execution,
         allowGlobalFallback: Boolean,
-    ) = queryScope.launch {
+    ) {
         val executionHolder = routerRef.transformerSet
             .find { it.storage.hasExecution(query.key) }
         if (executionHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
-            return@launch
+            return
         }
-        executionHolder ?: return@launch
-        runCatching {
+        executionHolder ?: return
+        executionHolder.enqueueExecution {
             executionHolder.storage.getExecutionByKey(query.key)
                 ?.execute(executionHolder.communicationScope)
-        }.onFailure(executionHolder::reportError).getOrNull()
+        }
     }
 
     private fun <A : Any> processExecutionWithArgs(
         query: QueryType.ExecutionWithArgs<A>,
         allowGlobalFallback: Boolean,
-    ) = queryScope.launch {
+    ) {
         val executionHolder = routerRef.transformerSet
             .find { it.storage.hasExecution(query.key) }
         if (executionHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
-            return@launch
+            return
         }
-        executionHolder ?: return@launch
-        runCatching {
+        executionHolder ?: return
+        executionHolder.enqueueExecution {
             executionHolder.storage.getExecutionByKey<A>(query.key)
                 ?.execute(executionHolder.communicationScope, query.args)
-        }.onFailure(executionHolder::reportError).getOrNull()
+        }
     }
 
     // endregion

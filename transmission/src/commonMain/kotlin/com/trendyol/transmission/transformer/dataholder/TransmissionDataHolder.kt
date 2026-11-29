@@ -6,7 +6,6 @@ import com.trendyol.transmission.transformer.Transformer
 import com.trendyol.transmission.transformer.request.Contract
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.updateAndGet
-import kotlinx.coroutines.launch
 
 /**
  * Interface for managing mutable state within transformers in a thread-safe manner.
@@ -101,12 +100,8 @@ internal class TransmissionDataHolderImpl<T : Transmission.Data?>(
             storage.updateHolderDataReferenceToTrack(contract.key, contract.debugName)
             if (initialValue != null) {
                 storage.updateHolderData(initialValue, contract.key)
-                transformerScope.launch {
-                    dataEmissionInitialized.collect {
-                        if (it && publishUpdates) publishDataHolderValue(initialValue)
-                    }
-                }
             }
+            dataHolders.add(this@TransmissionDataHolderImpl)
         }
     }
 
@@ -114,12 +109,19 @@ internal class TransmissionDataHolderImpl<T : Transmission.Data?>(
         val holderData = holder.updateAndGet(updater) ?: return
         with(transformer) {
             storage.updateHolderData(holderData, contract.key)
-            if (publishUpdates) publishDataHolderValue(holderData)
+            if (publishUpdates) publish(holderData)
         }
     }
 
-    private suspend fun publishDataHolderValue(data: Transmission.Data) {
-        transformer.dataChannel.send(
+    /** Publishes the current value when the transformer binds to a router, before any message is processed. */
+    internal fun publishCurrentValue() {
+        if (!publishUpdates) return
+        val current = holder.value ?: return
+        publish(current)
+    }
+
+    private fun publish(data: Transmission.Data) {
+        transformer.emitData(
             TransmissionEnvelope(
                 payload = data,
                 source = transformer.identity,

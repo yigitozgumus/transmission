@@ -276,6 +276,19 @@ override val handlers: Handlers = handlers {
 }
 ```
 
+## Concurrency Guarantees
+
+Each transformer processes its signals, effects and executions one at a time, in arrival order, through a single
+mailbox. Handlers of one transformer never run concurrently, so plain `var` state inside a transformer is safe.
+
+- Messages from one sender to one transformer arrive in the order they were sent.
+- `router.process(...)` calls are routed in caller order; calls made before the router finishes initializing are delivered once it is ready.
+- Data from one transformer reaches observers in the order it was sent; initial data holder values come first.
+- Different transformers run concurrently. There is no global order across transformers.
+- `send`, `publish` and `execute` never suspend. `compute` and `getData` wait for their answer while keeping the turn.
+- `pauseOn` gives up the turn while waiting, so other messages, including ones from this transformer, can run and validate the checkpoint. The handler continues right after the message that released it.
+- Computations run outside the owner's mailbox and should only read state.
+
 ## Advanced Features
 
 ### Checkpoint Tracking (Experimental)

@@ -1,30 +1,35 @@
 package com.trendyol.transmission.router
 
 import com.trendyol.transmission.Transmission
-import com.trendyol.transmission.transformer.request.Contract
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.SendChannel
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 
+/**
+ * Router output streams for observers.
+ *
+ * Publishing never suspends, so a slow or missing observer can never stall a transformer. Until the first
+ * subscriber arrives, and whenever observers fall behind, up to [Capacity] items are kept and the oldest are dropped.
+ * Transformers never receive effects through this bus: the router delivers them straight into transformer mailboxes.
+ */
 internal class TransmissionBus(
     scope: CoroutineScope,
     capacity: Capacity,
 ) {
-    private val signalBroadcast = scope.createBroadcast<TransmissionEnvelope<Transmission.Signal>>(capacity = capacity)
-    private val dataBroadcast = scope.createBroadcast<TransmissionEnvelope<Transmission.Data>>(capacity = capacity)
-    private val effectBroadcast = scope.createBroadcast<TransmissionEnvelope<Transmission.Effect>>(capacity = capacity)
+    private val dataBroadcast = scope.createBroadcast<TransmissionEnvelope<Transmission.Data>>(
+        capacity = capacity,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    private val effectBroadcast = scope.createBroadcast<TransmissionEnvelope<Transmission.Effect>>(
+        capacity = capacity,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
-    val signalStream: SharedFlow<TransmissionEnvelope<Transmission.Signal>> = signalBroadcast.output
     val dataStream: SharedFlow<TransmissionEnvelope<Transmission.Data>> = dataBroadcast.output
     val effectStream: SharedFlow<TransmissionEnvelope<Transmission.Effect>> = effectBroadcast.output
-
-    val dataProducer: SendChannel<TransmissionEnvelope<Transmission.Data>> = dataBroadcast.producer
-    val effectProducer: SendChannel<TransmissionEnvelope<Transmission.Effect>> = effectBroadcast.producer
 
     val dataPayloadStream: SharedFlow<Transmission.Data> = dataStream
         .map { it.payload }
@@ -34,27 +39,11 @@ internal class TransmissionBus(
         .map { it.payload }
         .shareIn(scope, SharingStarted.Lazily)
 
-    suspend fun send(signal: Transmission.Signal) {
-        signalBroadcast.producer.send(TransmissionEnvelope(payload = signal))
+    fun publishData(envelope: TransmissionEnvelope<Transmission.Data>) {
+        dataBroadcast.producer.trySend(envelope)
     }
 
-    suspend fun send(effect: Transmission.Effect) {
-        effectBroadcast.producer.send(TransmissionEnvelope(payload = effect))
-    }
-
-    fun trySend(effect: Transmission.Effect): Boolean {
-        return effectBroadcast.producer.trySend(TransmissionEnvelope(payload = effect)).isSuccess
-    }
-
-    suspend fun send(envelope: TransmissionEnvelope<Transmission.Effect>) {
-        effectBroadcast.producer.send(envelope)
-    }
-
-    fun trySend(envelope: TransmissionEnvelope<Transmission.Effect>): Boolean {
-        return effectBroadcast.producer.trySend(envelope).isSuccess
-    }
-
-    fun effectsFor(identity: Contract.Identity): Flow<TransmissionEnvelope<Transmission.Effect>> {
-        return effectStream.filter { it.target == null || it.target == identity }
+    fun publishEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
+        effectBroadcast.producer.trySend(envelope)
     }
 }

@@ -1,6 +1,8 @@
 package com.trendyol.transmission.router
 
 import com.trendyol.transmission.Transmission
+import com.trendyol.transmission.effect.RouterEffect
+import com.trendyol.transmission.effect.RouterEffectWithType
 import com.trendyol.transmission.router.builder.TransmissionRouterBuilderScope
 import com.trendyol.transmission.router.loader.TransformerSetLoader
 import com.trendyol.transmission.transformer.Transformer
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KClass
 
 /**
@@ -95,17 +98,17 @@ class TransmissionRouter internal constructor(
 
     private val _transformerSet: LinkedHashSet<Transformer> = linkedSetOf()
     internal val transformerSet: Set<Transformer> = _transformerSet
-    private val signalInputs: MutableMap<Transformer, Channel<TransmissionEnvelope<Transmission.Signal>>> =
-        mutableMapOf()
-    private val effectInputs: MutableMap<Transformer, Channel<TransmissionEnvelope<Transmission.Effect>>> =
-        mutableMapOf()
-    private var signalIds: Map<KClass<out Transmission.Signal>, List<SendChannel<TransmissionEnvelope<Transmission.Signal>>>> =
-        emptyMap()
-    private var signalKeyIds: Map<TransmissionId<*>, List<SendChannel<TransmissionEnvelope<Transmission.Signal>>>> =
-        emptyMap()
+    @Volatile
+    private var signalIds: Map<KClass<out Transmission.Signal>, List<Transformer>> = emptyMap()
+
+    @Volatile
+    private var signalKeyIds: Map<TransmissionId<*>, List<Transformer>> = emptyMap()
+
+    @Volatile
     private var effectIds: Map<KClass<out Transmission.Effect>, List<Transformer>> = emptyMap()
+
+    @Volatile
     private var effectKeyIds: Map<TransmissionId<*>, List<Transformer>> = emptyMap()
-    private var effectRoutingJob: Job? = null
 
     /**
      * Single ordered inbox for every signal and effect handed to this router from outside its transformers.
@@ -117,7 +120,6 @@ class TransmissionRouter internal constructor(
 
     internal val routerName: String = identity.key
 
-    private var globalEffectBridgeJob: Job? = null
 
     private val _isInitialized = MutableStateFlow(false)
     private val _initializationError = MutableStateFlow<Throwable?>(null)
@@ -165,7 +167,6 @@ class TransmissionRouter internal constructor(
     init {
         if (registerToGlobalRouter) {
             GlobalTransmissionRouter.register(this)
-            startGlobalEffectBridge()
         }
         if (autoInitialization) {
             initializeInternal(transformerSetLoader)
@@ -313,43 +314,29 @@ class TransmissionRouter internal constructor(
         }
         transformerSet.forEach { transformer -> transformer.handlerRegistry.freeze() }
         buildRoutingIndexes(transformerSet)
-        startEffectRouter()
         transformerSet.forEach { transformer ->
-            transformer.run {
-                bindCheckpointTracker(checkpointTracker)
-                startSignalCollection(incoming = signalInputs.getValue(transformer).receiveAsFlow())
-                startDataPublishing(data = transmissionBus.dataProducer)
-                startEffectProcessing(
-                    producer = transmissionBus.effectProducer,
-                    incoming = effectInputs.getValue(transformer).receiveAsFlow(),
-                )
-                startQueryProcessing(
-                    incomingQuery = _queryManager.incomingQueryResponse,
-                    outGoingQuery = _queryManager.outGoingQuery
-                )
-            }
+            transformer.bind(
+                checkpointTracker = checkpointTracker,
+                dataSink = transmissionBus::publishData,
+                effectSink = ::routeEffect,
+                incomingQuery = _queryManager.incomingQueryResponse,
+                outGoingQuery = _queryManager.outGoingQuery,
+            )
         }
         startIngress()
         _isInitialized.update { true }
     }
 
     private fun buildRoutingIndexes(transformerSet: Set<Transformer>) {
-        signalInputs.clear()
-        effectInputs.clear()
-        transformerSet.forEach { transformer ->
-            signalInputs[transformer] = Channel(capacity = capacity.value)
-            effectInputs[transformer] = Channel(capacity = capacity.value)
-        }
         signalIds = transformerSet
             .flatMap { transformer ->
-                transformer.handlerRegistry.signalTypes()
-                    .map { type -> type to signalInputs.getValue(transformer) }
+                transformer.handlerRegistry.signalTypes().map { type -> type to transformer }
             }
             .groupBy(keySelector = { it.first }, valueTransform = { it.second })
         signalKeyIds = transformerSet
             .flatMap { transformer ->
                 transformer.handlerRegistry.signalRegistry.transmissionIds()
-                    .map { transmissionId -> transmissionId to signalInputs.getValue(transformer) }
+                    .map { transmissionId -> transmissionId to transformer }
             }
             .groupBy(keySelector = { it.first }, valueTransform = { it.second })
         effectIds = transformerSet
@@ -365,14 +352,12 @@ class TransmissionRouter internal constructor(
             .groupBy(keySelector = { it.first }, valueTransform = { it.second })
     }
 
-    private suspend fun routeSignal(envelope: TransmissionEnvelope<Transmission.Signal>) {
+    private fun routeSignal(envelope: TransmissionEnvelope<Transmission.Signal>) {
         val transmissionId = transmissionIdOf(envelope.payload)
         val routedEnvelope = envelope.copy(transmissionId = transmissionId)
-        val inputs =
+        val transformers =
             transmissionId?.let { signalKeyIds[it] } ?: signalIds[envelope.payload::class].orEmpty()
-        inputs.orEmpty().forEach { input ->
-            input.send(routedEnvelope)
-        }
+        transformers.forEach { transformer -> transformer.enqueueSignal(routedEnvelope) }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -382,50 +367,38 @@ class TransmissionRouter internal constructor(
             for (envelope in ingress) {
                 when (envelope.payload) {
                     is Transmission.Signal -> routeSignal(envelope as TransmissionEnvelope<Transmission.Signal>)
-                    is Transmission.Effect -> transmissionBus.send(envelope as TransmissionEnvelope<Transmission.Effect>)
+                    is Transmission.Effect -> routeEffect(envelope as TransmissionEnvelope<Transmission.Effect>)
                     else -> Unit
                 }
             }
         }
     }
 
-    private fun startEffectRouter() {
-        effectRoutingJob?.cancel()
-        effectRoutingJob = routerScope.launch {
-            transmissionBus.effectStream.collect { envelope ->
-                routeEffect(envelope)
+    /**
+     * Delivers an effect without suspending: into the mailbox of every matching transformer, to observers, and,
+     * for effects that started in this router, to other globally registered routers. Safe to call from any thread;
+     * effects from one sender keep their order.
+     */
+    private fun routeEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
+        val payload = envelope.payload
+        if (payload !is RouterEffect && payload !is RouterEffectWithType<*>) {
+            val transmissionId = transmissionIdOf(payload)
+            val routedEnvelope = envelope.copy(transmissionId = transmissionId)
+            val transformers = transmissionId?.let { effectKeyIds[it] } ?: effectIds[payload::class].orEmpty()
+            transformers.forEach { transformer ->
+                if (envelope.target == null || envelope.target == transformer.identity) {
+                    transformer.enqueueEffect(routedEnvelope)
+                }
             }
         }
-    }
-
-    private suspend fun routeEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
-        val transmissionId = transmissionIdOf(envelope.payload)
-        val routedEnvelope = envelope.copy(transmissionId = transmissionId)
-        val transformers =
-            transmissionId?.let { effectKeyIds[it] } ?: effectIds[envelope.payload::class].orEmpty()
-        transformers.orEmpty()
-            .asSequence()
-            .filter { transformer -> envelope.target == null || envelope.target == transformer.identity }
-            .forEach { transformer ->
-                effectInputs.getValue(transformer).send(routedEnvelope)
-            }
+        transmissionBus.publishEffect(envelope)
+        if (registerToGlobalRouter && (envelope.originRouter == null || envelope.originRouter == routerName)) {
+            GlobalTransmissionRouter.publishEffect(sourceRouter = this, envelope = envelope)
+        }
     }
 
     private fun transmissionIdOf(transmission: Transmission): TransmissionId<*>? {
         return transmissionIdResolvers.firstNotNullOfOrNull { resolver -> resolver.idOf(transmission) }
-    }
-
-    private fun startGlobalEffectBridge() {
-        globalEffectBridgeJob = routerScope.launch {
-            transmissionBus.effectStream.collect { envelope ->
-                if (envelope.originRouter == null || envelope.originRouter == routerName) {
-                    GlobalTransmissionRouter.publishEffect(
-                        sourceRouter = this@TransmissionRouter,
-                        envelope = envelope,
-                    )
-                }
-            }
-        }
     }
 
     internal fun receiveGlobalEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
@@ -547,7 +520,6 @@ class TransmissionRouter internal constructor(
         if (registerToGlobalRouter) {
             GlobalTransmissionRouter.unregister(this)
         }
-        globalEffectBridgeJob?.cancel()
         ingress.close()
         transformerSet.forEach { it.clear() }
         routerScope.cancel()

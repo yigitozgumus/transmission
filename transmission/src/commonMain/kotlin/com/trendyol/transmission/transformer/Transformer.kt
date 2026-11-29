@@ -2,8 +2,6 @@ package com.trendyol.transmission.transformer
 
 import com.trendyol.transmission.ExperimentalTransmissionApi
 import com.trendyol.transmission.Transmission
-import com.trendyol.transmission.effect.RouterEffect
-import com.trendyol.transmission.effect.RouterEffectWithType
 import com.trendyol.transmission.router.Capacity
 import com.trendyol.transmission.router.TransmissionEnvelope
 import com.trendyol.transmission.transformer.checkpoint.CheckpointTracker
@@ -18,6 +16,10 @@ import com.trendyol.transmission.transformer.request.computation.ComputationRegi
 import com.trendyol.transmission.transformer.request.computation.Computations
 import com.trendyol.transmission.transformer.request.execution.ExecutionRegistry
 import com.trendyol.transmission.transformer.request.execution.Executions
+import com.trendyol.transmission.transformer.dataholder.TransmissionDataHolderImpl
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.isActive
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -29,13 +31,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 
@@ -100,14 +98,23 @@ open class Transformer(
     private val _identity: Contract.Identity = identity
     internal val identity: Contract.Identity = _identity
 
-    private val effectChannel: Channel<TransmissionEnvelope<Transmission.Effect>> = Channel(capacity = capacity.value)
-    internal val dataChannel: Channel<TransmissionEnvelope<Transmission.Data>> = Channel(capacity = capacity.value)
-    private val signalProcessingQueue: Channel<suspend () -> Unit> = Channel(capacity = capacity.value)
-    private val effectProcessingQueue: Channel<suspend () -> Unit> = Channel(capacity = capacity.value)
-    private var signalProcessingQueueStarted = false
-    private var effectProcessingQueueStarted = false
+    /**
+     * Single FIFO mailbox: signals, effects and executions addressed to this transformer are processed one at a time,
+     * in arrival order. Internal producers never suspend on it.
+     */
+    private val mailbox: Channel<MailboxItem> = Channel(Channel.UNLIMITED)
 
-    internal val dataEmissionInitialized = MutableStateFlow(false)
+    /** Parked handlers ready to continue; always served before new mailbox work. */
+    private val resumes: Channel<Resume> = Channel(Channel.UNLIMITED)
+    private var mailboxStarted = false
+
+    @Volatile
+    private var dataSink: ((TransmissionEnvelope<Transmission.Data>) -> Unit)? = null
+
+    @Volatile
+    private var effectSink: ((TransmissionEnvelope<Transmission.Effect>) -> Unit)? = null
+
+    internal val dataHolders = mutableListOf<TransmissionDataHolderImpl<*>>()
 
     private var checkpointProvider: () -> CheckpointTracker? = { null }
     private val requestDelegate by lazy {
@@ -116,6 +123,7 @@ open class Transformer(
             identity = _identity,
             capacity = capacity,
             scope = transformerScope,
+            parker = parker,
         )
     }
 
@@ -207,33 +215,137 @@ open class Transformer(
 
     val communicationScope: CommunicationScope by lazy {
         CommunicationScopeImpl(
-            effectChannel = effectChannel,
-            dataChannel = dataChannel,
+            emitData = ::emitData,
+            emitEffect = ::emitEffect,
             queryDelegate = requestDelegate,
             sourceIdentity = _identity,
         )
     }
 
-    internal fun bindCheckpointTracker(tracker: CheckpointTracker) {
-        checkpointProvider = { tracker }
+    internal fun emitData(envelope: TransmissionEnvelope<Transmission.Data>) {
+        dataSink?.invoke(envelope.copy(source = envelope.source ?: _identity))
     }
 
-    private fun startSignalProcessingQueue() {
-        if (signalProcessingQueueStarted) return
-        signalProcessingQueueStarted = true
-        transformerScope.launch {
-            for (process in signalProcessingQueue) {
-                runIsolated(process)
+    internal fun emitEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
+        effectSink?.invoke(envelope)
+    }
+
+    /**
+     * Connects this transformer to a router. Initial data holder values are published before the mailbox starts,
+     * so they always precede any update.
+     */
+    internal fun bind(
+        checkpointTracker: CheckpointTracker,
+        dataSink: (TransmissionEnvelope<Transmission.Data>) -> Unit,
+        effectSink: (TransmissionEnvelope<Transmission.Effect>) -> Unit,
+        incomingQuery: SharedFlow<QueryResult>,
+        outGoingQuery: SendChannel<QueryType>,
+    ) {
+        checkpointProvider = { checkpointTracker }
+        this.dataSink = dataSink
+        this.effectSink = effectSink
+        dataHolders.forEach { holder -> holder.publishCurrentValue() }
+        startMailbox()
+        startQueryProcessing(incomingQuery, outGoingQuery)
+    }
+
+    internal fun enqueueSignal(envelope: TransmissionEnvelope<Transmission.Signal>) {
+        mailbox.trySend(
+            MailboxItem.Work(MailboxItem.Kind.Signal) {
+                handlerRegistry.dispatchSignal(communicationScope, envelope.payload, envelope.transmissionId)
+            }
+        )
+    }
+
+    internal fun enqueueEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
+        mailbox.trySend(
+            MailboxItem.Work(MailboxItem.Kind.Effect) {
+                handlerRegistry.dispatchEffect(communicationScope, envelope.payload, envelope.transmissionId)
+            }
+        )
+    }
+
+    internal fun enqueueExecution(block: suspend () -> Unit) {
+        mailbox.trySend(MailboxItem.Work(MailboxItem.Kind.Execution, block))
+    }
+
+    private fun startMailbox() {
+        if (mailboxStarted) return
+        mailboxStarted = true
+        startMailboxLoop()
+    }
+
+    private fun startMailboxLoop() {
+        val loop = MailboxLoop()
+        transformerScope.launch(loop) { runMailboxLoop(loop) }
+    }
+
+    /**
+     * Processes the mailbox one item at a time. Handlers run inline in this coroutine: no launch, context switch or
+     * turn object per message. A handler that parks hands the loop over to a new coroutine and keeps this one;
+     * when it finishes, this coroutine ends.
+     */
+    private suspend fun runMailboxLoop(loop: MailboxLoop) {
+        while (true) {
+            val resume = resumes.tryReceive().getOrNull()
+            if (resume != null) {
+                resume.grant.complete(Unit)
+                // Wait until the resumed handler finishes or parks again.
+                resume.turn.awaitYield()
+                continue
+            }
+            when (val item = mailbox.receiveCatching().getOrNull() ?: return) {
+                MailboxItem.Wake -> Unit
+                is MailboxItem.Work -> {
+                    val processing = Job()
+                    when (item.kind) {
+                        MailboxItem.Kind.Signal -> currentSignalProcessing = processing
+                        MailboxItem.Kind.Effect, MailboxItem.Kind.Execution -> currentEffectProcessing = processing
+                    }
+                    loop.currentTurn = null
+                    try {
+                        runIsolated(item.block)
+                    } finally {
+                        processing.complete()
+                    }
+                    val turn = loop.currentTurn
+                    if (turn != null && turn.detached) {
+                        // Another coroutine runs the loop now and is waiting for this handler to finish.
+                        turn.yieldTurn()
+                        return
+                    }
+                }
             }
         }
     }
 
-    private fun startEffectProcessingQueue() {
-        if (effectProcessingQueueStarted) return
-        effectProcessingQueueStarted = true
-        transformerScope.launch {
-            for (process in effectProcessingQueue) {
-                runIsolated(process)
+    /**
+     * Gives up this handler's turn until a completion arrives, so the mailbox keeps moving. The resume request is
+     * queued synchronously by whoever completes it, so the handler continues right after the message that released
+     * it. Outside a mailbox handler it simply awaits.
+     */
+    private val parker = object : HandlerParker {
+        override suspend fun <T> park(completion: CompletableDeferred<T>): T {
+            val loop = currentCoroutineContext()[MailboxLoop] ?: return completion.await()
+            val turn = loop.currentTurn ?: HandlerTurn().also { loop.currentTurn = it }
+            val grant = CompletableDeferred<Unit>()
+            val resumeRequest = completion.invokeOnCompletion { cause ->
+                if (cause == null && resumes.trySend(Resume(turn, grant)).isSuccess) {
+                    mailbox.trySend(MailboxItem.Wake)
+                }
+            }
+            if (turn.detached) {
+                turn.yieldTurn()
+            } else {
+                turn.detached = true
+                startMailboxLoop()
+            }
+            try {
+                val value = completion.await()
+                grant.await()
+                return value
+            } finally {
+                resumeRequest.dispose()
             }
         }
     }
@@ -259,77 +371,7 @@ open class Transformer(
         }
     }
 
-    internal fun startSignalCollection(incoming: Flow<TransmissionEnvelope<Transmission.Signal>>) {
-        startSignalProcessingQueue()
-        transformerScope.launch {
-            incoming.collect { envelope ->
-                val signal = envelope.payload
-                signalProcessingQueue.send {
-                    val processing = Job()
-                    currentSignalProcessing = processing
-                    try {
-                        handlerRegistry.dispatchSignal(
-                            communicationScope,
-                            signal,
-                            envelope.transmissionId,
-                        )
-                    } finally {
-                        processing.complete()
-                    }
-                }
-            }
-        }
-    }
-
-    internal fun startDataPublishing(data: SendChannel<TransmissionEnvelope<Transmission.Data>>) {
-        transformerScope.launch {
-            dataChannel.receiveAsFlow().collect { envelope ->
-                data.send(
-                    envelope.copy(
-                        source = envelope.source ?: _identity,
-                    )
-                )
-            }
-        }
-        dataEmissionInitialized.update { true }
-    }
-
-    internal fun startEffectProcessing(
-        producer: SendChannel<TransmissionEnvelope<Transmission.Effect>>,
-        incoming: Flow<TransmissionEnvelope<Transmission.Effect>>
-    ) {
-        startEffectProcessingQueue()
-        transformerScope.launch {
-            supervisorScope {
-                launch {
-                    incoming
-                        .filterNot { it.payload is RouterEffect }
-                        .filterNot { it.payload is RouterEffectWithType<*> }
-                        .collect { envelope ->
-                            effectProcessingQueue.send {
-                                val effect = envelope.payload
-                                val processing = Job()
-                                currentEffectProcessing = processing
-                                try {
-                                    handlerRegistry.dispatchEffect(
-                                        communicationScope,
-                                        effect,
-                                        envelope.transmissionId,
-                                    )
-                                } finally {
-                                    processing.complete()
-                                }
-                            }
-                        }
-                }
-                launch {
-                    effectChannel.receiveAsFlow().collect { producer.send(it) }
-                }
-            }
-        }
-    }
-
-    internal fun startQueryProcessing(
+    private fun startQueryProcessing(
         incomingQuery: SharedFlow<QueryResult>,
         outGoingQuery: SendChannel<QueryType>
     ) {
@@ -397,6 +439,8 @@ open class Transformer(
      */
     fun clear() {
         onCleared()
+        mailbox.close()
+        resumes.close()
         transformerScope.cancel()
         storage.clear()
     }

@@ -70,12 +70,15 @@ val router = TransmissionRouter {
 
 ### Setting Capacity
 
-Capacity affects the buffer size of internal streams:
+Capacity sets how many data and effect items the router keeps for observers (`streamData`, `streamEffect`)
+that have not subscribed yet or are falling behind. When the buffer is full the oldest items are dropped, so a slow
+or missing observer never stalls a transformer. Use `Capacity.Unlimited` to never drop. Transformers themselves
+always receive every signal and effect: their mailboxes are not bounded by capacity.
 
 ```kotlin
 val router = TransmissionRouter {
     addTransformerSet(transformers)
-    setCapacity(Capacity.Custom(256)) // Higher capacity = better performance under load
+    setCapacity(Capacity.Custom(256)) // keep up to 256 items for slow observers
 }
 
 // Available capacity options

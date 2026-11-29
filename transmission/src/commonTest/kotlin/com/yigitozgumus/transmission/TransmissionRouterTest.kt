@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+
 package com.yigitozgumus.transmission
 
 import app.cash.turbine.turbineScope

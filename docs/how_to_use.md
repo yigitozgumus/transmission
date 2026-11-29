@@ -1,191 +1,125 @@
 # How To Use
 
-This guide shows the current public API for a small Transmission setup.
+This guide builds a small counter with the current API: a `Contracts` object, a transformer built with
+`transformer { }`, and a router tied to a coroutine scope.
 
-## 1. Define Transmissions
+## 1. Define transmissions
+
+Signals come from outside the router (the UI), effects travel between transformers, and data goes to observers.
 
 ```kotlin
 import com.yigitozgumus.transmission.Transmission
 
-object IncrementCounterSignal : Transmission.Signal
-data class UpdateTextSignal(val text: String) : Transmission.Signal
+data class Add(val amount: Int) : Transmission.Signal
+data object Reset : Transmission.Signal
 
-data class LoggingEffect(val message: String) : Transmission.Effect
-object RefreshUIEffect : Transmission.Effect
+data class Milestone(val value: Int) : Transmission.Effect
 
-data class CounterData(val count: Int) : Transmission.Data
-data class TextData(val text: String) : Transmission.Data
+data class Count(val value: Int) : Transmission.Data
 ```
 
-## 2. Create Transformers
+## 2. Declare what a feature offers
 
-`configure { ... }` is the recommended composition API for new examples. Subclass overrides such as `override val handlers = handlers { ... }` still work, but they are deprecated in favor of colocating configuration in one block.
+A `Contracts` object lists the feature's state, queries and commands. Each handle is named after the object and the
+property (`Counter.count`), so logs and errors are readable without repeating names.
 
 ```kotlin
-import com.yigitozgumus.transmission.transformer.Transformer
-import com.yigitozgumus.transmission.transformer.configure
-import com.yigitozgumus.transmission.transformer.request.Contract
+import com.yigitozgumus.transmission.Contracts
 
-class CounterTransformer : Transformer() {
-    private var count = 0
-
-    private val counterDataHolder = dataHolder(
-        initialValue = CounterData(0),
-        contract = counterDataContract,
-    )
-
-    init {
-        configure {
-            onSignal<IncrementCounterSignal> {
-                count += 1
-                publish(LoggingEffect("Counter incremented to $count"))
-                counterDataHolder.update { CounterData(count) }
-            }
-
-            onEffect<RefreshUIEffect> {
-                counterDataHolder.update { CounterData(count) }
-            }
-        }
-    }
-
-    companion object {
-        val counterDataContract = Contract.dataHolder<CounterData>()
-    }
-}
-
-class TextTransformer : Transformer() {
-    private val textDataHolder = dataHolder(
-        initialValue = TextData(""),
-        contract = textDataContract,
-    )
-
-    init {
-        configure {
-            onSignal<UpdateTextSignal> { signal ->
-                textDataHolder.update { TextData(signal.text) }
-                publish(LoggingEffect("Text updated to ${signal.text}"))
-            }
-        }
-    }
-
-    companion object {
-        val textDataContract = Contract.dataHolder<TextData>()
-    }
-}
-
-class LoggingTransformer : Transformer() {
-    init {
-        configure {
-            onEffect<LoggingEffect> { effect ->
-                println("Log: ${effect.message}")
-            }
-        }
-    }
+object Counter : Contracts() {
+    val count by state<Count>()
+    val limit by query<Int>()
+    val clear by command()
 }
 ```
 
-For small examples and tests, you can also create an anonymous transformer:
+## 3. Build transformers
 
 ```kotlin
-val loggingTransformer = transformer {
-    onEffect<LoggingEffect> { effect -> println(effect.message) }
+import com.yigitozgumus.transmission.transformer
+
+fun counterTransformer() = transformer(Counter) {
+    val count = state(Counter.count, Count(0))      // a StateFlow that publishes every change
+
+    on<Add> { signal ->
+        count.update { Count(it.value + signal.amount) }
+        if (count.value.value % 10 == 0) publish(Milestone(count.value.value))
+    }
+    on<Reset> { count.value = Count(0) }
+
+    answer(Counter.limit) { 100 }                   // other transformers can ask: Counter.limit()
+    handle(Counter.clear) { count.value = Count(0) } // other transformers can trigger: Counter.clear()
+}
+
+fun loggerTransformer() = transformer("logger") {
+    on<Milestone> { effect -> println("Reached ${effect.value}") }
 }
 ```
 
-## 3. Set Up `TransmissionRouter`
+Handlers of one transformer run one at a time, in arrival order, so plain `var`s inside the builder need no locking.
+`on<T>` accepts signals and effects alike.
+
+## 4. Create a router and use it
+
+A router created with `scope.router(...)` lives as long as the scope. In a ViewModel, use `viewModelScope`:
 
 ```kotlin
-import com.yigitozgumus.transmission.router.builder.TransmissionRouter
+import com.yigitozgumus.transmission.router
+import com.yigitozgumus.transmission.state
 
-val router = TransmissionRouter {
-    addTransformerSet(
-        setOf(
-            CounterTransformer(),
-            TextTransformer(),
-            LoggingTransformer(),
-        )
-    )
+class CounterViewModel : ViewModel() {
+    private val router = viewModelScope.router("counter", counterTransformer(), loggerTransformer())
+
+    val count: StateFlow<Count> = router.state(Counter.count, Count(0))
+
+    fun add(amount: Int) = router.process(Add(amount))
+    fun reset() = router.process(Reset)
 }
 ```
 
-## 4. Process Inputs and Observe Outputs
+`router.state(handle, initial)` starts from the holder's current value, so nothing published before the UI subscribes
+is missed. To observe any data or effect by type, use `router.streamData<T>()` and `router.streamEffect<T>()`.
+
+## 5. Talk to other transformers
+
+Inside a handler, call handles like suspend functions. They work across routers too, for routers that call
+`global()`:
 
 ```kotlin
-router.process(IncrementCounterSignal)
-router.process(UpdateTextSignal("Hello"))
-
-lifecycleScope.launch {
-    router.streamData<CounterData>().collect { data ->
-        countTextView.text = "Count: ${data.count}"
-    }
-}
-
-lifecycleScope.launch {
-    router.streamData<TextData>().collect { data ->
-        outputTextView.text = data.text
+fun bonusTransformer() = transformer("bonus") {
+    on<Milestone> { effect ->
+        if (effect.value < Counter.limit()) Counter.clear()
+        val current = Counter.count()               // read another transformer's state
+        emit(Count(current.value))                  // send data to observers
     }
 }
 ```
 
-## 5. Use RouterViewModel When Appropriate
+| You want to | Write |
+| --- | --- |
+| Send data to observers | `emit(data)` |
+| Broadcast an effect | `publish(effect)` |
+| Send an effect to one transformer | `publish(effect, to = Counter)` |
+| Ask another transformer | `Counter.limit()` |
+| Trigger an operation elsewhere | `Counter.clear()` |
+| Wait for the user's next step | `awaitSignal<NextStep>()` (see [Handlers](handlers.md)) |
+
+## 6. Test it
 
 ```kotlin
-class MainViewModel : RouterViewModel(
-    setOf(
-        CounterTransformer(),
-        TextTransformer(),
-        LoggingTransformer(),
-    )
-) {
-    val counterState = streamDataAsState(CounterData(0))
-    val textState = streamDataAsState(TextData(""))
-
-    fun incrementCounter() {
-        processSignal(IncrementCounterSignal)
-    }
-
-    fun updateText(text: String) {
-        processSignal(UpdateTextSignal(text))
-    }
-
-    fun refreshUI() {
-        processEffect(RefreshUIEffect)
-    }
+@Test
+fun `adding ten publishes a milestone`() = counterTransformer(dispatcher).test(dispatcher) {
+    send(Add(10))
+    assertEquals(Count(10), awaitState(Counter.count))
+    assertEquals(Milestone(10), awaitEffect<Milestone>())
 }
 ```
 
-## 6. Query Other Transformers with Contracts
+See [Testing](testing.md) for fakes and the other assertions.
 
-```kotlin
-val counterValueContract = Contract.computation<Int>()
+## Classic API
 
-class CounterTransformer : Transformer() {
-    private var count = 0
-
-    init {
-        configure {
-            computation(counterValueContract) {
-                count
-            }
-        }
-    }
-}
-
-class AnotherTransformer : Transformer() {
-    init {
-        configure {
-            onSignal<SomeSignal> {
-                val currentCount = compute(counterValueContract)
-                send(SomeData(currentCount))
-            }
-        }
-    }
-}
-```
-
-## Notes
-
-- `publish(effect)` broadcasts an effect.
-- `send(effect, identity)` sends an effect to a transformer with a matching `Contract.Identity`.
-- `send(data)` emits data to router data streams.
-- Router capacity is configured with `Capacity.Default`, `Capacity.Custom(value)`, or `Capacity.Unlimited`.
+Transformers can also be classes that call `configure { onSignal<T> { } }`, with contracts created by
+`Contract.dataHolder()`, `Contract.computation()` and friends, routers built with `TransmissionRouter { }`, and
+ViewModels that extend `RouterViewModel`. That API keeps working and the two styles mix: every handle exposes its
+classic contract as `handle.contract`. Each reference page ends with a section on the classic form.

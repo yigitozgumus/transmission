@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 @file:OptIn(ExperimentalTransmissionApi::class)
 
 package com.yigitozgumus.transmission

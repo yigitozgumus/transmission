@@ -56,6 +56,7 @@ interface CheckpointHandler {
      * validate(userConfirmationCheckpoint) // Resumes processing
      * ```
      */
+    @Deprecated("Checkpoints are replaced by awaitSignal in transformer { } handlers: on<Start> { val step = awaitSignal<NextStep>() }. Removed in 3.0.")
     @ExperimentalTransmissionApi
     suspend fun CommunicationScope.pauseOn(
         contract: Contract.Checkpoint.Default,
@@ -89,6 +90,7 @@ interface CheckpointHandler {
      * }
      * ```
      */
+    @Deprecated("Checkpoints are replaced by awaitSignal in transformer { } handlers: on<Start> { val step = awaitSignal<NextStep>() }. Removed in 3.0.")
     @ExperimentalTransmissionApi
     suspend fun CommunicationScope.pauseOn(
         vararg contract: Contract.Checkpoint.Default,
@@ -126,6 +128,7 @@ interface CheckpointHandler {
      * validate(amountConfirmationCheckpoint, userConfirmedAmount)
      * ```
      */
+    @Deprecated("Checkpoints are replaced by awaitSignal in transformer { } handlers: on<Start> { val step = awaitSignal<NextStep>() }. Removed in 3.0.")
     @ExperimentalTransmissionApi
     suspend fun <A : Any> CommunicationScope.pauseOn(
         contract: Contract.Checkpoint.WithArgs<A>,
@@ -147,6 +150,7 @@ interface CheckpointHandler {
      * validate(userConfirmationCheckpoint)
      * ```
      */
+    @Deprecated("Checkpoints are replaced by awaitSignal in transformer { } handlers: on<Start> { val step = awaitSignal<NextStep>() }. Removed in 3.0.")
     @ExperimentalTransmissionApi
     suspend fun validate(contract: Contract.Checkpoint.Default)
 
@@ -168,6 +172,7 @@ interface CheckpointHandler {
      * validate(amountConfirmationCheckpoint, userConfirmedAmount)
      * ```
      */
+    @Deprecated("Checkpoints are replaced by awaitSignal in transformer { } handlers: on<Start> { val step = awaitSignal<NextStep>() }. Removed in 3.0.")
     @ExperimentalTransmissionApi
     suspend fun <A : Any> validate(contract: Contract.Checkpoint.WithArgs<A>, args: A)
 }

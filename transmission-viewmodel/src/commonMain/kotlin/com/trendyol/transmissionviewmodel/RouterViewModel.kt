@@ -187,21 +187,40 @@ abstract class RouterViewModel(
     // region Stream Helpers
 
     /**
-     * Creates a [StateFlow] from a specific data type stream with the provided initial value.
-     * 
-     * This is a convenience method that combines [streamOwner.streamData] with [StateFlow] conversion.
-     * The resulting StateFlow will emit whenever a transformer publishes data of type [T].
-     * 
+     * Creates a [StateFlow] holding the latest data of type [T] published by any transformer.
+     *
+     * Sharing is scoped to [viewModelScope] and starts eagerly by default, so data published while the UI is not
+     * collecting (for example a data holder's initial value) is never missed. [T] may be nullable, which suits
+     * results that do not exist until an action runs.
+     *
      * @param T The type of data to stream
-     * @param initialValue The initial value for the StateFlow
-     * @param started When to start and stop sharing the flow (default: WhileSubscribed())
-     * @return A StateFlow that emits data of type T
+     * @param initialValue The value until the first matching data arrives
+     * @param started When to start and stop sharing the flow (default: [SharingStarted.Eagerly])
+     * @return A StateFlow that holds the latest data of type T
      */
-    protected inline fun <reified T : Transmission.Data> streamDataAsState(
+    protected inline fun <reified T : Transmission.Data?> streamDataAsState(
         initialValue: T,
-        started: SharingStarted = SharingStarted.WhileSubscribed()
+        started: SharingStarted = SharingStarted.Eagerly
     ): StateFlow<T> {
         return streamOwner.streamDataAsState(viewModelScope, initialValue, started)
+    }
+
+    /**
+     * Creates a [StateFlow] holding the latest value of the data holder identified by [contract].
+     *
+     * Unlike the type-based variant, this only follows that one data holder, so two holders of the same type do not
+     * overwrite each other. Sharing starts eagerly by default.
+     *
+     * @param contract The data holder to follow
+     * @param initialValue The value until the holder's first published value arrives
+     * @param started When to start and stop sharing the flow (default: [SharingStarted.Eagerly])
+     */
+    protected fun <T : Transmission.Data?> streamDataAsState(
+        contract: Contract.DataHolder<T>,
+        initialValue: T,
+        started: SharingStarted = SharingStarted.Eagerly
+    ): StateFlow<T> {
+        return router.streamDataAsState(contract, viewModelScope, initialValue, started)
     }
 
     /**

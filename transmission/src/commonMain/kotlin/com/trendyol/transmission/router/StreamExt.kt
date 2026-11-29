@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.stateIn
 import kotlin.jvm.JvmName
 
@@ -243,6 +244,9 @@ fun <T : Transmission.Data?> TransmissionRouter.streamDataAsState(
     sharingStarted: SharingStarted = SharingStarted.WhileSubscribed(),
 ): StateFlow<T> {
     return dataEnvelopeStream
+        // Seed with the holder's current value once subscribed, so a value published before this state was created
+        // (such as the holder's initial value) is not missed. Later updates follow in publish order.
+        .onSubscription { currentDataHolderEnvelope(contract)?.let { emit(it) } }
         .filter { it.dataHolder == contract }
         .map { it.payload as T }
         .stateIn(scope, sharingStarted, initialValue)

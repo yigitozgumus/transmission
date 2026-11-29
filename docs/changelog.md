@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cross-router effect and query routing through the global router registry.
 - Comprehensive documentation with practical examples.
 - Opt-in JVM benchmarks: `./gradlew :transmission:jvmTest -Pbenchmark`.
+- `RouterViewModel.streamDataAsState(contract, initialValue)`: state that follows one data holder.
 - `RouterViewModelConfig.registerToGlobalRouter`, so ViewModel-owned routers can join the global router.
 - `ContractNotFoundException`, thrown to the caller when a queried data holder or computation exists in no router.
 
@@ -26,9 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `send(data)`, `publish(effect)` and `execute(...)` no longer suspend. Effects go straight into the target transformers' mailboxes.
 - **Breaking:** observer streams (`streamData`, `streamEffect`) no longer apply backpressure to transformers. Up to `Capacity` items are kept for observers that have not subscribed yet or are behind; beyond that the oldest are dropped. Use `Capacity.Unlimited` to never drop.
 - Queries are answered directly instead of through router channels: `getData` reads the owner's storage, computations run in the caller's coroutine, and executions go to the owner's mailbox. Owners are found through an index built at initialization. Cancelling a caller now cancels its computation.
+- `RouterViewModel.streamDataAsState` now starts eagerly by default (was `WhileSubscribed()`), so state published while the UI is not collecting is kept, and it accepts nullable types.
 - `process`, `send` and `tryProcess` share one ordered, unbounded router inbox: calls are routed in caller order, and transmissions sent before initialization completes are delivered once the router is ready. `tryProcess` is now all-or-nothing and returns `false` only after `clear()`.
 
 ### Fixed
+- `TransmissionRouter.streamDataAsState(contract, ...)` starts from the holder's current value, so a value published before the state was created is no longer missed.
 - `transmission-test`: tests using a `StandardTestDispatcher` (the default) no longer lose the data and effects of the transmission under test, and multi-step checkpoint flows no longer hang the harness.
 - `transmission-test`: each `checkpointWithArgs` mock now validates only its own checkpoint.
 - A transformer that published many effects to itself deadlocked the router.

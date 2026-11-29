@@ -403,6 +403,13 @@ class TransmissionRouter internal constructor(
         return transformerSet.any { transformer -> transformer.identity == identity }
     }
 
+    /** The current value of a data holder in this router as an envelope, or null when it has none yet. */
+    internal fun currentDataHolderEnvelope(contract: Contract.DataHolder<*>): TransmissionEnvelope<Transmission.Data>? {
+        val owner = queryManager.ownerOf(QueryManager.Kind.DataHolder, contract.key) ?: return null
+        val value = owner.storage.getHolderDataByKey(contract.key) ?: return null
+        return TransmissionEnvelope(payload = value, source = owner.identity, dataHolder = contract)
+    }
+
     internal fun canResolve(kind: QueryManager.Kind, key: String): Boolean {
         return queryManager.ownerOf(kind, key) != null
     }

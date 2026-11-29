@@ -102,8 +102,8 @@ interface TransmissionRouterBuilderScope {
     /**
      * Controls whether this router registers itself to [GlobalTransmissionRouter].
      *
-     * Registration is enabled by default, allowing multiple routers to react to each other's effects.
-     * Disable this for routers that must remain local-only.
+     * Registration is disabled by default, so routers stay isolated. Enable it on every router that should
+     * exchange effects and resolve queries with other globally registered routers.
      */
     fun registerToGlobalRouter(enabled: Boolean = true)
 

@@ -338,11 +338,24 @@ class TransmissionRouterTest {
         }
 
     @Test
-    fun `GIVEN Router WHEN created THEN it should register to global router by default`() {
+    fun `GIVEN Router WHEN created THEN it should not register to global router by default`() {
         // When
         sut = TransmissionRouter {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+        }
+
+        // Then
+        assertEquals(0, GlobalTransmissionRouter.registeredRouterCount)
+    }
+
+    @Test
+    fun `GIVEN Router WHEN global registration is enabled THEN it should register to global router`() {
+        // When
+        sut = TransmissionRouter {
+            addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
+            addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
 
         // Then
@@ -368,6 +381,7 @@ class TransmissionRouterTest {
         sut = TransmissionRouter {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
 
         // When
@@ -394,10 +408,12 @@ class TransmissionRouterTest {
         val senderRouter = TransmissionRouter(Contract.identity("sender-router")) {
             addTransformerSet(setOf(senderTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val receiverRouter = TransmissionRouter(Contract.identity("receiver-router")) {
             addTransformerSet(setOf(receiverTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = senderRouter
 
@@ -433,10 +449,12 @@ class TransmissionRouterTest {
         val senderRouter = TransmissionRouter(Contract.identity("loop-sender-router")) {
             addTransformerSet(setOf(senderTransformer, senderEffectTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val receiverRouter = TransmissionRouter(Contract.identity("loop-receiver-router")) {
             addTransformerSet(setOf(receiverTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = senderRouter
 
@@ -474,14 +492,17 @@ class TransmissionRouterTest {
         val senderRouter = TransmissionRouter(Contract.identity("target-sender-router")) {
             addTransformerSet(setOf(senderTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val targetedRouter = TransmissionRouter(Contract.identity("target-receiver-router")) {
             addTransformerSet(setOf(targetedTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val nonTargetedRouter = TransmissionRouter(Contract.identity("non-target-receiver-router")) {
             addTransformerSet(setOf(nonTargetedTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = senderRouter
 
@@ -503,6 +524,7 @@ class TransmissionRouterTest {
         val queryRouter = TransmissionRouter(Contract.identity("data-query-router")) {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val dataTransformer = Transformer(dispatcher = testDispatcher).apply {
             dataHolder(TestData("global-data"), dataContract)
@@ -510,6 +532,7 @@ class TransmissionRouterTest {
         val dataRouter = TransmissionRouter(Contract.identity("data-owner-router")) {
             addTransformerSet(setOf(dataTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = queryRouter
 
@@ -529,6 +552,7 @@ class TransmissionRouterTest {
         val queryRouter = TransmissionRouter(Contract.identity("computation-query-router")) {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val computationTransformer = Transformer(dispatcher = testDispatcher).configure {
             computation(computationContract) {
@@ -538,6 +562,7 @@ class TransmissionRouterTest {
         val computationRouter = TransmissionRouter(Contract.identity("computation-owner-router")) {
             addTransformerSet(setOf(computationTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = queryRouter
 
@@ -557,6 +582,7 @@ class TransmissionRouterTest {
         val queryRouter = TransmissionRouter(Contract.identity("computation-args-query-router")) {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val computationTransformer = Transformer(dispatcher = testDispatcher).configure {
             computation(computationContract) { args ->
@@ -566,6 +592,7 @@ class TransmissionRouterTest {
         val computationRouter = TransmissionRouter(Contract.identity("computation-args-owner-router")) {
             addTransformerSet(setOf(computationTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = queryRouter
 
@@ -586,6 +613,7 @@ class TransmissionRouterTest {
         val queryRouter = TransmissionRouter(Contract.identity("execution-query-router")) {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val executionTransformer = Transformer(dispatcher = testDispatcher).configure {
             execution(executionContract) {
@@ -595,6 +623,7 @@ class TransmissionRouterTest {
         val executionRouter = TransmissionRouter(Contract.identity("execution-owner-router")) {
             addTransformerSet(setOf(executionTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = queryRouter
 
@@ -615,6 +644,7 @@ class TransmissionRouterTest {
         val queryRouter = TransmissionRouter(Contract.identity("execution-args-query-router")) {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val executionTransformer = Transformer(dispatcher = testDispatcher).configure {
             execution(executionContract) { args ->
@@ -624,6 +654,7 @@ class TransmissionRouterTest {
         val executionRouter = TransmissionRouter(Contract.identity("execution-args-owner-router")) {
             addTransformerSet(setOf(executionTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = queryRouter
 
@@ -674,6 +705,7 @@ class TransmissionRouterTest {
         sut = TransmissionRouter(Contract.identity("validated-contract-router-1")) {
             addTransformerSet(setOf(firstTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
             validateGlobalContracts()
         }
 
@@ -681,6 +713,7 @@ class TransmissionRouterTest {
         val secondRouter = TransmissionRouter(Contract.identity("validated-contract-router-2")) {
             addTransformerSet(setOf(secondTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
             validateGlobalContracts()
         }
 
@@ -706,14 +739,17 @@ class TransmissionRouterTest {
         val queryRouter = TransmissionRouter(Contract.identity("duplicate-contract-query-router")) {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val firstRouter = TransmissionRouter(Contract.identity("duplicate-contract-owner-1")) {
             addTransformerSet(setOf(firstTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         val secondRouter = TransmissionRouter(Contract.identity("duplicate-contract-owner-2")) {
             addTransformerSet(setOf(secondTransformer))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
         sut = queryRouter
 
@@ -734,6 +770,7 @@ class TransmissionRouterTest {
         sut = TransmissionRouter(duplicateIdentity) {
             addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
             addDispatcher(testDispatcher)
+            registerToGlobalRouter()
         }
 
         // When
@@ -741,6 +778,8 @@ class TransmissionRouterTest {
             TransmissionRouter(duplicateIdentity) {
                 addTransformerSet(setOf(Transformer(dispatcher = testDispatcher)))
                 addDispatcher(testDispatcher)
+                registerToGlobalRouter()
+            registerToGlobalRouter()
             }
         }
 

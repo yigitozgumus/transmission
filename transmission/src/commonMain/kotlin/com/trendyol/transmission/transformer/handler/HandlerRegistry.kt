@@ -17,6 +17,12 @@ class HandlerRegistry internal constructor() {
     @PublishedApi
     internal val effectRegistry = RouteRegistry<Transmission.Effect>()
 
+    /** Prevents further handler changes once routing indexes are built from this registry. */
+    internal fun freeze() {
+        signalRegistry.frozen = true
+        effectRegistry.frozen = true
+    }
+
     internal fun clear() {
         signalRegistry.clear()
         effectRegistry.clear()

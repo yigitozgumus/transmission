@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,7 +91,7 @@ open class Transformer(
 ) {
 
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
-        onError(throwable)
+        reportError(throwable)
     }
 
     @PublishedApi
@@ -110,7 +112,7 @@ open class Transformer(
     private var checkpointProvider: () -> CheckpointTracker? = { null }
     private val requestDelegate by lazy {
         TransformerQueryDelegate(
-            checkpointTrackerProvider = checkpointProvider,
+            checkpointTrackerProvider = { checkpointProvider() },
             identity = _identity,
             capacity = capacity,
             scope = transformerScope,
@@ -221,7 +223,7 @@ open class Transformer(
         signalProcessingQueueStarted = true
         transformerScope.launch {
             for (process in signalProcessingQueue) {
-                process()
+                runIsolated(process)
             }
         }
     }
@@ -231,8 +233,29 @@ open class Transformer(
         effectProcessingQueueStarted = true
         transformerScope.launch {
             for (process in effectProcessingQueue) {
-                process()
+                runIsolated(process)
             }
+        }
+    }
+
+    /**
+     * Runs one queued message so that a failing handler is reported through [onError]
+     * instead of terminating the processing loop. Cancellation of the transformer itself is rethrown.
+     */
+    private suspend fun runIsolated(process: suspend () -> Unit) {
+        try {
+            process()
+        } catch (throwable: Throwable) {
+            currentCoroutineContext().ensureActive()
+            reportError(throwable)
+        }
+    }
+
+    internal fun reportError(throwable: Throwable) {
+        try {
+            onError(throwable)
+        } catch (_: Throwable) {
+            // onError must never take down the processing loop.
         }
     }
 

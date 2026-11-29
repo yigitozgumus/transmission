@@ -80,7 +80,7 @@ class TransmissionRouter internal constructor(
     internal val autoInitialization: Boolean = true,
     internal val capacity: Capacity = Capacity.Default,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val registerToGlobalRouter: Boolean = true,
+    private val registerToGlobalRouter: Boolean = false,
     private val validateGlobalContracts: Boolean = false,
     private val transmissionIdResolvers: List<TransmissionIdResolver> = emptyList(),
 ) : StreamOwner {
@@ -106,6 +106,14 @@ class TransmissionRouter internal constructor(
     private var effectIds: Map<KClass<out Transmission.Effect>, List<Transformer>> = emptyMap()
     private var effectKeyIds: Map<TransmissionId<*>, List<Transformer>> = emptyMap()
     private var effectRoutingJob: Job? = null
+
+    /**
+     * Single ordered inbox for every signal and effect handed to this router from outside its transformers.
+     * It is drained by one coroutine that starts only after initialization, so caller order is preserved and
+     * nothing sent before initialization is lost.
+     */
+    private val ingress: Channel<TransmissionEnvelope<Transmission>> = Channel(Channel.UNLIMITED)
+    private var ingressJob: Job? = null
 
     internal val routerName: String = identity.key
 
@@ -203,8 +211,9 @@ class TransmissionRouter internal constructor(
      * by the application. This method broadcasts the signal to all transformers that
      * have registered handlers for the signal type.
      *
-     * The processing is asynchronous and non-blocking. Signals are queued in an internal
-     * channel with the configured capacity.
+     * The processing is asynchronous and non-blocking. Signals and effects passed to [process], [send] and
+     * [tryProcess] are queued in one unbounded inbox and routed in the order they were called. Signals processed
+     * before the router finishes initialization are buffered and delivered once it is ready.
      *
      * @param signal The signal to process
      *
@@ -218,25 +227,23 @@ class TransmissionRouter internal constructor(
      * @see com.trendyol.transmission.transformer.handler.onSignal
      */
     fun process(signal: Transmission.Signal) {
-        routerScope.launch {
-            send(signal)
-        }
+        ingress.trySend(TransmissionEnvelope(payload = signal))
     }
 
     /**
-     * Sends a [Transmission.Signal] without launching an extra coroutine.
-     * This is useful for hot paths that already run inside a coroutine.
+     * Enqueues a [Transmission.Signal] in the router inbox, in order with [process] calls.
      */
     suspend fun send(signal: Transmission.Signal) {
-        routeSignal(TransmissionEnvelope(payload = signal))
+        ingress.send(TransmissionEnvelope(payload = signal))
     }
 
     /**
-     * Attempts to enqueue a [Transmission.Signal] without suspension.
-     * Returns false if any matching transformer input is full or closed.
+     * Enqueues a [Transmission.Signal] in the router inbox without suspension.
+     * Delivery is all-or-nothing: the signal reaches every interested transformer, or none when this returns false.
+     * Returns false only after the router has been cleared.
      */
     fun tryProcess(signal: Transmission.Signal): Boolean {
-        return tryRouteSignal(TransmissionEnvelope(payload = signal))
+        return ingress.trySend(TransmissionEnvelope(payload = signal)).isSuccess
     }
 
     /**
@@ -261,25 +268,22 @@ class TransmissionRouter internal constructor(
      * @see com.trendyol.transmission.transformer.handler.onEffect
      */
     fun process(effect: Transmission.Effect) {
-        routerScope.launch {
-            send(effect)
-        }
+        ingress.trySend(TransmissionEnvelope(payload = effect))
     }
 
     /**
-     * Sends a [Transmission.Effect] without launching an extra coroutine.
-     * This is useful for hot paths that already run inside a coroutine.
+     * Enqueues a [Transmission.Effect] in the router inbox, in order with [process] calls.
      */
     suspend fun send(effect: Transmission.Effect) {
-        transmissionBus.send(effect)
+        ingress.send(TransmissionEnvelope(payload = effect))
     }
 
     /**
-     * Attempts to enqueue a [Transmission.Effect] without suspension.
-     * Returns false when the router effect bus is full or closed.
+     * Enqueues a [Transmission.Effect] in the router inbox without suspension.
+     * Returns false only after the router has been cleared.
      */
     fun tryProcess(effect: Transmission.Effect): Boolean {
-        return transmissionBus.trySend(effect)
+        return ingress.trySend(TransmissionEnvelope(payload = effect)).isSuccess
     }
 
     private fun initializeInternal(transformerSetLoader: TransformerSetLoader?): Job {
@@ -307,6 +311,7 @@ class TransmissionRouter internal constructor(
         if (registerToGlobalRouter && validateGlobalContracts) {
             GlobalTransmissionRouter.validateContracts(this)
         }
+        transformerSet.forEach { transformer -> transformer.handlerRegistry.freeze() }
         buildRoutingIndexes(transformerSet)
         startEffectRouter()
         transformerSet.forEach { transformer ->
@@ -324,6 +329,7 @@ class TransmissionRouter internal constructor(
                 )
             }
         }
+        startIngress()
         _isInitialized.update { true }
     }
 
@@ -369,12 +375,18 @@ class TransmissionRouter internal constructor(
         }
     }
 
-    private fun tryRouteSignal(envelope: TransmissionEnvelope<Transmission.Signal>): Boolean {
-        val transmissionId = transmissionIdOf(envelope.payload)
-        val routedEnvelope = envelope.copy(transmissionId = transmissionId)
-        val inputs =
-            transmissionId?.let { signalKeyIds[it] } ?: signalIds[envelope.payload::class].orEmpty()
-        return inputs.orEmpty().all { input -> input.trySend(routedEnvelope).isSuccess }
+    @Suppress("UNCHECKED_CAST")
+    private fun startIngress() {
+        if (ingressJob != null) return
+        ingressJob = routerScope.launch {
+            for (envelope in ingress) {
+                when (envelope.payload) {
+                    is Transmission.Signal -> routeSignal(envelope as TransmissionEnvelope<Transmission.Signal>)
+                    is Transmission.Effect -> transmissionBus.send(envelope as TransmissionEnvelope<Transmission.Effect>)
+                    else -> Unit
+                }
+            }
+        }
     }
 
     private fun startEffectRouter() {
@@ -417,9 +429,7 @@ class TransmissionRouter internal constructor(
     }
 
     internal fun receiveGlobalEffect(envelope: TransmissionEnvelope<Transmission.Effect>) {
-        routerScope.launch {
-            transmissionBus.send(envelope)
-        }
+        ingress.trySend(envelope)
     }
 
     internal fun containsTransformer(identity: Contract.Identity): Boolean {
@@ -538,6 +548,7 @@ class TransmissionRouter internal constructor(
             GlobalTransmissionRouter.unregister(this)
         }
         globalEffectBridgeJob?.cancel()
+        ingress.close()
         transformerSet.forEach { it.clear() }
         routerScope.cancel()
     }

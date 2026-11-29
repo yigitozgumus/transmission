@@ -9,6 +9,8 @@ import com.trendyol.transmission.transformer.handler.CommunicationScope
 import com.trendyol.transmission.transformer.handler.HandlerScope
 import com.trendyol.transmission.transformer.handler.onEffect
 import com.trendyol.transmission.transformer.handler.onSignal
+import com.trendyol.transmission.transformer.handler.extendEffect
+import com.trendyol.transmission.transformer.handler.extendSignal
 import com.trendyol.transmission.transformer.request.Contract
 import com.trendyol.transmission.transformer.request.QueryHandler
 import com.trendyol.transmission.transformer.request.computation.ComputationScope
@@ -96,21 +98,27 @@ class TransformerConfigurationScope @PublishedApi internal constructor(
         HandlerScope(transformer.handlerRegistry).apply(scope)
     }
 
-    /** Appends a signal handler without clearing existing handlers. */
+    /**
+     * Appends a signal handler. Registering several handlers for the same type stacks them:
+     * they run in registration order for each signal.
+     */
     inline fun <reified T : Transmission.Signal> onSignal(
         noinline lambda: suspend CommunicationScope.(signal: T) -> Unit,
     ) {
-        transformer.addHandlers {
-            onSignal(lambda)
+        transformer.updateHandlers {
+            extendSignal<T>(lambda)
         }
     }
 
-    /** Appends an effect handler without clearing existing handlers. */
+    /**
+     * Appends an effect handler. Registering several handlers for the same type stacks them:
+     * they run in registration order for each effect.
+     */
     inline fun <reified T : Transmission.Effect> onEffect(
         noinline lambda: suspend CommunicationScope.(effect: T) -> Unit,
     ) {
-        transformer.addHandlers {
-            onEffect(lambda)
+        transformer.updateHandlers {
+            extendEffect<T>(lambda)
         }
     }
 
@@ -119,8 +127,9 @@ class TransformerConfigurationScope @PublishedApi internal constructor(
         transmissionId: TransmissionId<T>,
         noinline lambda: suspend CommunicationScope.(effect: T) -> Unit,
     ) {
-        transformer.addHandlers {
-            onEffect(transmissionId, lambda)
+        transformer.updateHandlers {
+            extendEffect<T>(lambda)
+            extendEffect(transmissionId, lambda)
         }
     }
 
@@ -129,8 +138,9 @@ class TransformerConfigurationScope @PublishedApi internal constructor(
         transmissionId: TransmissionId<T>,
         noinline lambda: suspend CommunicationScope.(signal: T) -> Unit,
     ) {
-        transformer.addHandlers {
-            onSignal(transmissionId, lambda)
+        transformer.updateHandlers {
+            extendSignal<T>(lambda)
+            extendSignal(transmissionId, lambda)
         }
     }
 

@@ -78,12 +78,12 @@ object GlobalTransmissionRouter {
             .firstOrNull { router -> router.canResolve(query) }
             ?: return false
 
-        targetRouter.receiveGlobalQuery(query)
+        targetRouter.receiveGlobalQuery(query.withOrigin(sourceRouter.routerName))
         return true
     }
 
     internal fun routeQueryResult(result: QueryResult): Boolean {
-        val ownerRouter = routers.value[result.owner] ?: return false
+        val ownerRouter = routers.value[result.originRouter ?: result.owner] ?: return false
         ownerRouter.receiveGlobalQueryResult(result)
         return true
     }

@@ -3,12 +3,12 @@ package com.trendyol.transmission.router
 import com.trendyol.transmission.Transmission
 import com.trendyol.transmission.identifier.IdentifierGenerator
 import com.trendyol.transmission.transformer.request.Contract
+import com.trendyol.transmission.transformer.request.ContractNotFoundException
 import com.trendyol.transmission.transformer.request.QueryHandler
 import com.trendyol.transmission.transformer.request.QueryResult
 import com.trendyol.transmission.transformer.request.QueryType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.consumeAsFlow
@@ -49,7 +49,7 @@ internal class QueryManager(
         }
         try {
             sendQuery()
-            return result.await()
+            return result.await().also { it.failure?.let { failure -> throw failure } }
         } finally {
             pendingRouterQueriesLock.withLock {
                 pendingRouterQueries.remove(queryIdentifier)
@@ -58,12 +58,8 @@ internal class QueryManager(
     }
 
     private suspend fun completeRouterQuery(result: QueryResult) {
-        val queryIdentifier = when (result) {
-            is QueryResult.Computation<*> -> result.resultIdentifier
-            is QueryResult.Data<*> -> result.resultIdentifier
-        }
         val pendingQuery = pendingRouterQueriesLock.withLock {
-            pendingRouterQueries[queryIdentifier]
+            pendingRouterQueries[result.resultIdentifier]
         }
         pendingQuery?.complete(result)
     }
@@ -149,7 +145,15 @@ internal class QueryManager(
 
     internal fun receiveGlobalQueryResult(result: QueryResult) {
         queryScope.launch {
+            deliverLocally(result)
+        }
+    }
+
+    private suspend fun deliverLocally(result: QueryResult) {
+        if (result.owner == routerRef.routerName) {
             completeRouterQuery(result)
+        } else {
+            queryResultChannel.send(result)
         }
     }
 
@@ -164,12 +168,15 @@ internal class QueryManager(
     }
 
     private suspend fun sendQueryResult(result: QueryResult) {
-        if (result.owner == routerRef.routerName) {
-            completeRouterQuery(result)
-        } else if (!GlobalTransmissionRouter.routeQueryResult(result)) {
-            queryResultChannel.send(result)
+        val origin = result.originRouter
+        if (origin != null && origin != routerRef.routerName && GlobalTransmissionRouter.routeQueryResult(result)) {
+            return
         }
+        deliverLocally(result)
     }
+
+    private fun notFound(type: String, key: String, debugName: String?) =
+        ContractNotFoundException(contractType = type, contractName = debugName?.let { "$it ($key)" } ?: key)
 
     private fun processDataQuery(
         query: QueryType.Data<*>,
@@ -187,6 +194,12 @@ internal class QueryManager(
                 key = query.key,
                 data = dataHolder?.storage?.getHolderDataByKey(query.key),
                 resultIdentifier = query.queryIdentifier,
+                originRouter = query.originRouter,
+                failure = if (dataHolder == null) {
+                    notFound("dataHolder", query.key, query.contract.debugName)
+                } else {
+                    null
+                },
             )
         )
     }
@@ -200,22 +213,24 @@ internal class QueryManager(
         if (computationHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
             return@launch
         }
-        val computationToSend = queryScope.async {
-            val computationData = runCatching {
-                computationHolder?.storage?.getComputationByKey(query.key)
-                    ?.getResult(computationHolder.communicationScope, query.invalidate)
-            }.onFailure {
-                computationHolder?.onError(it)
-            }.getOrNull()
-
+        val outcome: Result<Any?> = if (computationHolder == null) {
+            Result.failure(notFound("computation", query.key, query.contract.debugName))
+        } else {
+            runCatching {
+                computationHolder.storage.getComputationByKey(query.key)
+                        ?.getResult(computationHolder.communicationScope, query.invalidate)
+            }.onFailure { computationHolder.reportError(it) }
+        }
+        sendQueryResult(
             QueryResult.Computation(
                 owner = query.sender,
                 key = query.key,
-                data = computationData,
-                resultIdentifier = query.queryIdentifier
+                data = outcome.getOrNull(),
+                resultIdentifier = query.queryIdentifier,
+                originRouter = query.originRouter,
+                failure = outcome.exceptionOrNull(),
             )
-        }
-        sendQueryResult(computationToSend.await())
+        )
     }
 
     private fun processComputationQueryWithArgs(
@@ -227,26 +242,28 @@ internal class QueryManager(
         if (computationHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
             return@launch
         }
-        val computationToSend = queryScope.async {
-            val computationData = runCatching {
-                computationHolder?.storage?.getComputationByKey<Any>(query.key)
-                    ?.getResult(
-                        computationHolder.communicationScope,
-                        query.invalidate,
-                        query.args
-                    )
-            }.onFailure {
-                computationHolder?.onError(it)
-            }.getOrNull()
-
+        val outcome: Result<Any?> = if (computationHolder == null) {
+            Result.failure(notFound("computation", query.key, query.contract.debugName))
+        } else {
+            runCatching {
+                computationHolder.storage.getComputationByKey<Any>(query.key)
+                        ?.getResult(
+                            computationHolder.communicationScope,
+                            query.invalidate,
+                            query.args
+                        )
+            }.onFailure { computationHolder.reportError(it) }
+        }
+        sendQueryResult(
             QueryResult.Computation(
                 owner = query.sender,
                 key = query.key,
-                data = computationData,
-                resultIdentifier = query.queryIdentifier
+                data = outcome.getOrNull(),
+                resultIdentifier = query.queryIdentifier,
+                originRouter = query.originRouter,
+                failure = outcome.exceptionOrNull(),
             )
-        }
-        sendQueryResult(computationToSend.await())
+        )
     }
 
     private fun processExecution(
@@ -262,7 +279,7 @@ internal class QueryManager(
         runCatching {
             executionHolder.storage.getExecutionByKey(query.key)
                 ?.execute(executionHolder.communicationScope)
-        }.onFailure(executionHolder::onError).getOrNull()
+        }.onFailure(executionHolder::reportError).getOrNull()
     }
 
     private fun <A : Any> processExecutionWithArgs(
@@ -278,7 +295,7 @@ internal class QueryManager(
         runCatching {
             executionHolder.storage.getExecutionByKey<A>(query.key)
                 ?.execute(executionHolder.communicationScope, query.args)
-        }.onFailure(executionHolder::onError).getOrNull()
+        }.onFailure(executionHolder::reportError).getOrNull()
     }
 
     // endregion

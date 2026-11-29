@@ -46,7 +46,7 @@ Important builder options:
 - `addDispatcher(dispatcher)`: set the router coroutine dispatcher.
 - `setCapacity(capacity)`: set internal channel capacity.
 - `overrideInitialization()`: disable automatic initialization; call `initialize(loader)` later.
-- `registerToGlobalRouter(enabled)`: opt in/out of process-wide router registration. Enabled by default.
+- `registerToGlobalRouter(enabled)`: opt in/out of process-wide router registration. Disabled by default.
 - `validateGlobalContracts(enabled)`: fail initialization when another globally registered router exposes duplicate data/computation/execution contracts. Disabled by default.
 
 ## Builder Configuration
@@ -297,7 +297,7 @@ val router = TransmissionRouter {
 
 ### Multiple Routers and Global Routing
 
-Routers register with the process-wide global router by default. This allows:
+Routers are isolated by default. Routers that opt in with `registerToGlobalRouter()` join the process-wide global router, which allows:
 
 - broadcast effects from one router to be received by other registered routers;
 - targeted effects to cross routers when the target transformer identity exists in another router;
@@ -306,27 +306,23 @@ Routers register with the process-wide global router by default. This allows:
 ```kotlin
 val authRouter = TransmissionRouter(Contract.identity("auth-router")) {
     addTransformerSet(authTransformers)
+    registerToGlobalRouter()
 }
 
 val dataRouter = TransmissionRouter(Contract.identity("data-router")) {
     addTransformerSet(dataTransformers)
+    registerToGlobalRouter()
 }
 ```
 
-Disable global registration for isolated routers:
-
-```kotlin
-val localRouter = TransmissionRouter {
-    addTransformerSet(localTransformers)
-    registerToGlobalRouter(false)
-}
-```
+Only routers that opt in see each other. A transformer in one registered router can query contracts owned by another; the result is routed back to the asking router.
 
 Enable duplicate-contract validation when global query ownership must be deterministic:
 
 ```kotlin
 val router = TransmissionRouter {
     addTransformerSet(featureTransformers)
+    registerToGlobalRouter()
     validateGlobalContracts()
 }
 ```

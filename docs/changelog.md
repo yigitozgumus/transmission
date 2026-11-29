@@ -13,8 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Router global registration controls with `registerToGlobalRouter(...)` and duplicate global contract validation with `validateGlobalContracts(...)`.
 - Cross-router effect and query routing through the global router registry.
 - Comprehensive documentation with practical examples.
+- `ContractNotFoundException`, thrown to the caller when a queried data holder or computation exists in no router.
 
 ### Changed
+- **Breaking:** routers no longer register with the global router by default. Call `registerToGlobalRouter()` on every router that should exchange effects or queries.
+- **Breaking:** a computation that throws now fails the caller's `compute(...)` with the same exception instead of returning `null`. The owner's `onError` is still called.
+- **Breaking:** handlers can no longer be changed after a transformer is bound to a router; doing so throws `IllegalStateException` instead of being silently ignored.
+- `configure { onSignal<T> { } }` and `onEffect<T>` now stack when called more than once for the same type, as documented, instead of replacing the earlier handler.
+- `process`, `send` and `tryProcess` share one ordered, unbounded router inbox: calls are routed in caller order, and transmissions sent before initialization completes are delivered once the router is ready. `tryProcess` is now all-or-nothing and returns `false` only after `clear()`.
+
+### Fixed
+- A handler exception no longer stops the transformer from processing later signals and effects; it is reported through `onError`.
+- Several handlers waiting on the same checkpoint are now released one per validation, in arrival order, instead of all but the latest waiting forever.
+- A transformer querying a contract owned by another global router no longer hangs.
 - Updated examples to use current `configure { ... }`, `TransmissionRouter { ... }`, `Capacity.Custom(...)`, and targeted `send(effect, identity)` APIs.
 - Removed obsolete examples that referenced non-existent builder, generic transformer, and capacity enum APIs.
 - Updated setup documentation to reflect Maven Central publication from version 1.6.0+.

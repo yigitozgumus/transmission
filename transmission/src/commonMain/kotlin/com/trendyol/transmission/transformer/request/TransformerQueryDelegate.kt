@@ -12,15 +12,15 @@ import com.trendyol.transmission.transformer.handler.CommunicationScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.coroutines.resume
 
 @OptIn(InternalTransmissionApi::class)
 @ExperimentalTransmissionApi
 internal class TransformerQueryDelegate(
-    checkpointTrackerProvider: () -> CheckpointTracker?,
+    private val checkpointTrackerProvider: () -> CheckpointTracker?,
     identity: Contract.Identity,
     capacity: Capacity,
     scope: CoroutineScope,
@@ -30,12 +30,8 @@ internal class TransformerQueryDelegate(
     private val pendingQueriesLock = Mutex()
 
     suspend fun receiveQueryResult(result: QueryResult) {
-        val queryIdentifier = when (result) {
-            is QueryResult.Computation<*> -> result.resultIdentifier
-            is QueryResult.Data<*> -> result.resultIdentifier
-        }
         val pendingQuery = pendingQueriesLock.withLock {
-            pendingQueries[queryIdentifier]
+            pendingQueries[result.resultIdentifier]
         }
         pendingQuery?.complete(result)
     }
@@ -50,11 +46,36 @@ internal class TransformerQueryDelegate(
         }
         try {
             sendQuery()
-            return result.await()
+            return result.await().also { it.failure?.let { failure -> throw failure } }
         } finally {
             pendingQueriesLock.withLock {
                 pendingQueries.remove(queryIdentifier)
             }
+        }
+    }
+
+    private fun tracker(): CheckpointTracker {
+        return checkpointTrackerProvider() ?: error(
+            "Checkpoints can only be used after the transformer is bound to a router."
+        )
+    }
+
+    /**
+     * Registers a waiter on [contracts] and suspends until [completion] is completed by a validation.
+     * The waiter is always removed afterwards, including when the handler is cancelled.
+     */
+    private suspend fun <T> awaitCheckpoint(
+        contracts: List<Contract.Checkpoint>,
+        validator: CheckpointValidator<*, *>,
+        completion: CompletableDeferred<T>,
+    ): T {
+        val identifier = IdentifierGenerator.generateIdentifier()
+        val tracker = tracker()
+        tracker.register(identifier, contracts, validator)
+        try {
+            return completion.await()
+        } finally {
+            withContext(NonCancellable) { tracker.remove(identifier) }
         }
     }
 
@@ -63,24 +84,14 @@ internal class TransformerQueryDelegate(
 
             @ExperimentalTransmissionApi
             override suspend fun CommunicationScope.pauseOn(contract: Contract.Checkpoint.Default) {
-                val queryIdentifier = IdentifierGenerator.generateIdentifier()
-                suspendCancellableCoroutine<Unit> { continuation ->
-                    val validator =
-                        object : CheckpointValidator<Contract.Checkpoint.Default, Unit> {
-
-                            override suspend fun validate(
-                                contract: Contract.Checkpoint.Default,
-                                args: Unit
-                            ): Boolean {
-                                continuation.resume(Unit)
-                                return true
-                            }
-                        }
-                    checkpointTrackerProvider()?.run {
-                        registerContract(contract, queryIdentifier)
-                        putOrCreate(queryIdentifier, validator)
+                val completion = CompletableDeferred<Unit>()
+                val validator = object : CheckpointValidator<Contract.Checkpoint.Default, Unit> {
+                    override suspend fun validate(contract: Contract.Checkpoint.Default, args: Unit): Boolean {
+                        completion.complete(Unit)
+                        return true
                     }
                 }
+                awaitCheckpoint(listOf(contract), validator, completion)
             }
 
             @ExperimentalTransmissionApi
@@ -94,63 +105,46 @@ internal class TransformerQueryDelegate(
                 check(contractList.toSet().size == contractList.size) {
                     "All Checkpoint Contracts should be unique"
                 }
-                val queryIdentifier = IdentifierGenerator.generateIdentifier()
-                suspendCancellableCoroutine<Unit> { continuation ->
-                    val validator =
-                        object : CheckpointValidator<Contract.Checkpoint.Default, Unit> {
-                            private val lock = Mutex()
-                            private val contractMap =
-                                mutableMapOf<Contract.Checkpoint.Default, Boolean>()
-                                    .apply { putAll(contractList.map { it to false }) }
+                val completion = CompletableDeferred<Unit>()
+                val validator = object : CheckpointValidator<Contract.Checkpoint.Default, Unit> {
+                    private val lock = Mutex()
+                    private val remaining = contractList.toMutableSet()
 
-                            override suspend fun validate(
-                                contract: Contract.Checkpoint.Default,
-                                args: Unit
-                            ): Boolean {
-                                lock.withLock { contractMap.put(contract, true) }
-                                if (contractMap.values.all { it }) {
-                                    continuation.resume(Unit)
-                                    return true
-                                } else return false
+                    override suspend fun validate(contract: Contract.Checkpoint.Default, args: Unit): Boolean {
+                        return lock.withLock {
+                            remaining.remove(contract)
+                            if (remaining.isEmpty()) {
+                                completion.complete(Unit)
+                                true
+                            } else {
+                                false
                             }
                         }
-                    checkpointTrackerProvider()?.run {
-                        contractList.forEach { registerContract(it, queryIdentifier) }
-                        putOrCreate(queryIdentifier, validator)
                     }
                 }
+                awaitCheckpoint(contractList, validator, completion)
             }
 
             @ExperimentalTransmissionApi
             override suspend fun <A : Any> CommunicationScope.pauseOn(
                 contract: Contract.Checkpoint.WithArgs<A>
             ): A {
-                val queryIdentifier = IdentifierGenerator.generateIdentifier()
-                return suspendCancellableCoroutine<A> { continuation ->
-                    val validator =
-                        object : CheckpointValidator<Contract.Checkpoint.WithArgs<A>, A> {
-                            override suspend fun validate(
-                                contract: Contract.Checkpoint.WithArgs<A>,
-                                args: A
-                            ): Boolean {
-                                continuation.resume(args)
-                                return true
-                            }
-                        }
-                    checkpointTrackerProvider()?.run {
-                        registerContract(contract, queryIdentifier)
-                        putOrCreate(queryIdentifier, validator)
+                val completion = CompletableDeferred<A>()
+                val validator = object : CheckpointValidator<Contract.Checkpoint.WithArgs<A>, A> {
+                    override suspend fun validate(contract: Contract.Checkpoint.WithArgs<A>, args: A): Boolean {
+                        completion.complete(args)
+                        return true
                     }
                 }
+                return awaitCheckpoint(listOf(contract), validator, completion)
             }
 
             override suspend fun validate(contract: Contract.Checkpoint.Default) {
-                val validator = checkpointTrackerProvider()
-                    ?.useValidator<Contract.Checkpoint.Default, Unit>(contract)
-                validator ?: return
+                val tracker = checkpointTrackerProvider() ?: return
+                val (identifier, validator) =
+                    tracker.claim<Contract.Checkpoint.Default, Unit>(contract) ?: return
                 if (validator.validate(contract, Unit)) {
-                    checkpointTrackerProvider()
-                        ?.removeValidator(contract)
+                    tracker.remove(identifier)
                 }
             }
 
@@ -158,12 +152,11 @@ internal class TransformerQueryDelegate(
                 contract: Contract.Checkpoint.WithArgs<A>,
                 args: A
             ) {
-                val validator = checkpointTrackerProvider()
-                    ?.useValidator<Contract.Checkpoint.WithArgs<A>, A>(contract)
-                validator ?: return
+                val tracker = checkpointTrackerProvider() ?: return
+                val (identifier, validator) =
+                    tracker.claim<Contract.Checkpoint.WithArgs<A>, A>(contract) ?: return
                 if (validator.validate(contract, args)) {
-                    checkpointTrackerProvider()
-                        ?.removeValidator(contract)
+                    tracker.remove(identifier)
                 }
             }
         }

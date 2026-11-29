@@ -6,7 +6,9 @@ import com.yigitozgumus.transmission.router.streamData
 import com.yigitozgumus.transmission.router.streamDataAsState
 import com.yigitozgumus.transmission.transformer.request.Contract
 import com.yigitozgumus.transmission.transformer.transformer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -66,5 +68,24 @@ class StreamStateTest {
         router.process(Add(2))
         router.process(Add(3))
         assertEquals(Count(5), withTimeout(5_000) { state.first { it.value == 5 } })
+    }
+
+    @Test
+    fun `a payload subscriber joining after an envelope subscriber sees data published right away`() = runBlocking {
+        repeat(300) {
+            createRouter()
+            withTimeout(5_000) { router.isInitialized.first { it } }
+            // A contract-based state subscribes to the envelope stream first and starts it.
+            router.streamDataAsState(counter, scope, Count(-1), SharingStarted.Eagerly)
+            val received = CompletableDeferred<Count>()
+            val payloadCollector = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                router.streamData().collect { if (it is Count && it.value == 1) received.complete(it) }
+            }
+            router.process(Add(1))
+
+            assertEquals(Count(1), withTimeout(5_000) { received.await() })
+            payloadCollector.cancel()
+            router.clear()
+        }
     }
 }

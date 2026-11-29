@@ -70,7 +70,7 @@ page below ends with a section on it.
 - **[DataHolder](dataholder.md)** - Transformer-owned state
 - **[Handlers](handlers.md)** - Signal/effect handlers
 - **[Contracts](contracts.md)** - Type-safe inter-transformer contracts
-- **[Transformer Communication](transformer_communication.md)** - Effects, computations, executions, and checkpoints
+- **[Transformer Communication](transformer_communication.md)** - Effects, queries, commands, and `awaitSignal`
 - **[Testing](testing.md)** - Testing strategies and utilities
 - **[Sample App](sample.md)** - A shop app for Android, desktop and iOS that uses every feature
 - **[Migrating to 2.0](migration-2.0.md)** - New coordinates, packages and behaviour changes

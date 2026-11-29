@@ -7,42 +7,48 @@ Transmission is a Kotlin Multiplatform library for router-based asynchronous com
 ## Minimal Example
 
 ```kotlin
-object Increment : Transmission.Signal
-data class CounterData(val count: Int) : Transmission.Data
+data object Increment : Transmission.Signal
+data class Count(val value: Int) : Transmission.Data
 
-class CounterTransformer : Transformer() {
-    private var count = 0
-
-    init {
-        configure {
-            onSignal<Increment> {
-                count += 1
-                send(CounterData(count))
-            }
-        }
-    }
+object Counter : Contracts() {
+    val count by state<Count>()
 }
 
-val router = TransmissionRouter {
-    addTransformerSet(setOf(CounterTransformer()))
+fun counterTransformer() = transformer(Counter) {
+    val count = state(Counter.count, Count(0))
+    on<Increment> { count.update { Count(it.value + 1) } }
 }
 
-router.process(Increment)
-router.streamData<CounterData>().collect { data ->
-    println(data.count)
+class CounterViewModel : ViewModel() {
+    private val router = viewModelScope.router("counter", counterTransformer())
+    val count: StateFlow<Count> = router.state(Counter.count, Count(0))
+    fun increment() = router.process(Increment)
 }
 ```
+
+Test it with the `transmission-test` DSL:
+
+```kotlin
+@Test
+fun `increment bumps the count`() = counterTransformer().test {
+    send(Increment)
+    assertEquals(Count(1), awaitState(Counter.count))
+}
+```
+
+The classic API (`Transformer` subclasses with `configure { }`, `Contract` factories, `RouterViewModel`) keeps working.
 
 ## Sample App
 
 [`samples/shop`](samples/shop) is a small shop for Android, desktop and iOS that uses every feature: multiple routers
-that opt in to talk to each other, cross-router effects and queries, targeted effects, checkpoint-driven checkout,
+that opt in to talk to each other, cross-router effects and queries, targeted effects, a multi-step checkout with `awaitSignal`,
 error isolation, and a live inspector. Run it on desktop with `./gradlew :samples:shop:desktopApp:run`.
 
 ## Documentation
 
 - **Online Documentation**: <https://yigitozgumus.github.io/transmission/>
-- **Getting Started**: [docs/api-overview.md](docs/api-overview.md)
+- **Getting Started**: [docs/how_to_use.md](docs/how_to_use.md)
+- **API Overview**: [docs/api-overview.md](docs/api-overview.md)
 - **Setup Guide**: [docs/setup.md](docs/setup.md)
 - **Generate Locally**: `./gradlew generateDocs`
 

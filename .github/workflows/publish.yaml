@@ -1,24 +1,48 @@
 name: Publish
+
+# Publishes to Maven Central when a GitHub release (or pre-release) is published.
+# The release tag must be "v" + VERSION_NAME from gradle.properties, for example v2.0.0-beta01.
 on:
   release:
     types: [released, prereleased]
+
+permissions:
+  contents: read
+
 jobs:
   publish:
-    name: Release build and publish
-    runs-on: macOS-latest
+    name: Test, build and publish
+    # macOS is needed to build the iOS targets.
+    runs-on: macos-latest
     steps:
       - name: Check out code
         uses: actions/checkout@v4
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
+          distribution: zulu
           java-version: 21
-      - name: Publish to MavenCentral
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check the release tag matches VERSION_NAME
+        run: |
+          version=$(grep '^VERSION_NAME=' gradle.properties | cut -d= -f2)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Release tag ${GITHUB_REF_NAME} does not match VERSION_NAME ${version} (expected v${version})"
+            exit 1
+          fi
+
+      - name: Run tests
+        run: ./gradlew :transmission:jvmTest :transmission-viewmodel:jvmTest --no-configuration-cache
+
+      - name: Publish to Maven Central
         run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache
         env:
-          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.SONARTYPE_USERNAME }}
-          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.SONARTYPE_PASSWORD }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNING_KEY_ID }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_KEY_CONTENTS }}

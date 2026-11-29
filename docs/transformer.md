@@ -287,7 +287,8 @@ mailbox. Handlers of one transformer never run concurrently, so plain `var` stat
 - Different transformers run concurrently. There is no global order across transformers.
 - `send`, `publish` and `execute` never suspend. `compute` and `getData` wait for their answer while keeping the turn.
 - `pauseOn` gives up the turn while waiting, so other messages, including ones from this transformer, can run and validate the checkpoint. The handler continues right after the message that released it.
-- Computations run outside the owner's mailbox and should only read state.
+- Computations run in the caller's coroutine, outside the owner's mailbox, and should only read state. Cancelling the caller cancels the computation.
+- Queries are answered directly, without messaging: `getData` reads the owner's storage, and `execute` hands the work to the owner's mailbox in call order.
 
 ## Advanced Features
 

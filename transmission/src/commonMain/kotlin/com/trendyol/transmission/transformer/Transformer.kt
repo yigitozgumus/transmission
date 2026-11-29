@@ -3,14 +3,13 @@ package com.trendyol.transmission.transformer
 import com.trendyol.transmission.ExperimentalTransmissionApi
 import com.trendyol.transmission.Transmission
 import com.trendyol.transmission.router.Capacity
+import com.trendyol.transmission.router.QueryManager
 import com.trendyol.transmission.router.TransmissionEnvelope
 import com.trendyol.transmission.transformer.checkpoint.CheckpointTracker
 import com.trendyol.transmission.transformer.handler.CommunicationScope
 import com.trendyol.transmission.transformer.handler.HandlerRegistry
 import com.trendyol.transmission.transformer.handler.Handlers
 import com.trendyol.transmission.transformer.request.Contract
-import com.trendyol.transmission.transformer.request.QueryResult
-import com.trendyol.transmission.transformer.request.QueryType
 import com.trendyol.transmission.transformer.request.TransformerQueryDelegate
 import com.trendyol.transmission.transformer.request.computation.ComputationRegistry
 import com.trendyol.transmission.transformer.request.computation.Computations
@@ -30,12 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.SendChannel
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.supervisorScope
 
 /**
  * Base class for implementing business logic processors in the Transmission framework.
@@ -117,12 +111,11 @@ open class Transformer(
     internal val dataHolders = mutableListOf<TransmissionDataHolderImpl<*>>()
 
     private var checkpointProvider: () -> CheckpointTracker? = { null }
+    private var queryManagerProvider: () -> QueryManager? = { null }
     private val requestDelegate by lazy {
         TransformerQueryDelegate(
             checkpointTrackerProvider = { checkpointProvider() },
-            identity = _identity,
-            capacity = capacity,
-            scope = transformerScope,
+            queryManagerProvider = { queryManagerProvider() },
             parker = parker,
         )
     }
@@ -238,15 +231,14 @@ open class Transformer(
         checkpointTracker: CheckpointTracker,
         dataSink: (TransmissionEnvelope<Transmission.Data>) -> Unit,
         effectSink: (TransmissionEnvelope<Transmission.Effect>) -> Unit,
-        incomingQuery: SharedFlow<QueryResult>,
-        outGoingQuery: SendChannel<QueryType>,
+        queryManager: QueryManager,
     ) {
         checkpointProvider = { checkpointTracker }
+        queryManagerProvider = { queryManager }
         this.dataSink = dataSink
         this.effectSink = effectSink
         dataHolders.forEach { holder -> holder.publishCurrentValue() }
         startMailbox()
-        startQueryProcessing(incomingQuery, outGoingQuery)
     }
 
     internal fun enqueueSignal(envelope: TransmissionEnvelope<Transmission.Signal>) {
@@ -368,28 +360,6 @@ open class Transformer(
             onError(throwable)
         } catch (_: Throwable) {
             // onError must never take down the processing loop.
-        }
-    }
-
-    private fun startQueryProcessing(
-        incomingQuery: SharedFlow<QueryResult>,
-        outGoingQuery: SendChannel<QueryType>
-    ) {
-        transformerScope.launch {
-            supervisorScope {
-                launch {
-                    incomingQuery
-                        .filter { it.owner == _identity.key }
-                        .collect {
-                            this@Transformer.requestDelegate.receiveQueryResult(it)
-                        }
-                }
-                launch {
-                    this@Transformer.requestDelegate.outGoingQuery.receiveAsFlow().collect {
-                        outGoingQuery.send(it)
-                    }
-                }
-            }
         }
     }
 

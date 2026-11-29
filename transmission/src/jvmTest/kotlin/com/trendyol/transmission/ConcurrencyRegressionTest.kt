@@ -431,4 +431,90 @@ class ConcurrencyRegressionTest {
             sut.clear()
         }
     }
+
+    // ---- P9: direct query engine ----
+
+    @Test
+    fun `a computation can query another transformer's computation`() = runBlocking {
+        val base = Contract.computation<Int>()
+        val doubled = Contract.computation<Int>()
+        val result = CompletableDeferred<Int>()
+        val sut = router(
+            transformer { computation(base) { 21 } },
+            transformer { computation(doubled) { compute(base) * 2 } },
+            transformer { onSignal<Start> { result.complete(compute(doubled)) } },
+        )
+        sut.ready()
+
+        sut.process(Start)
+
+        assertEquals(42, withTimeout(3_000) { result.await() })
+    }
+
+    @Test
+    fun `a handler can query its own transformer's computation and data`() = runBlocking {
+        val computation = Contract.computation<Int>()
+        val holderContract = Contract.dataHolder<Value>()
+        val result = CompletableDeferred<Pair<Int, Value>>()
+        val sut = router(
+            transformer {
+                dataHolder(Value(7), holderContract)
+                computation(computation) { 5 }
+                onSignal<Start> { result.complete(compute(computation) to getData(holderContract)) }
+            }
+        )
+        sut.ready()
+
+        sut.process(Start)
+
+        assertEquals(5 to Value(7), withTimeout(3_000) { result.await() })
+    }
+
+    @Test
+    fun `contracts registered after initialization are still resolved`() = runBlocking {
+        val lateComputation = Contract.computationWithArgs<Int, Int>()
+        val owner = transformer { onSignal<Numbered> { } }
+        val sut = router(owner)
+        sut.ready()
+
+        owner.configure { computation(lateComputation) { it + 1 } }
+
+        assertEquals(42, withTimeout(3_000) { sut.queryHelper.compute(lateComputation, 41) })
+    }
+
+    @Test
+    fun `cached computations run once until invalidated`() = runBlocking {
+        val calls = AtomicInteger()
+        val cached = Contract.computation<Int>(useCache = true)
+        val sut = router(transformer { computation(cached) { calls.incrementAndGet() } })
+        sut.ready()
+
+        repeat(100) { sut.queryHelper.compute(cached) }
+        val afterInvalidate = sut.queryHelper.compute(cached, invalidate = true)
+
+        assertEquals(2, calls.get())
+        assertEquals(2, afterInvalidate)
+    }
+
+    @Test
+    fun `concurrent queries from many transformers all resolve`() = runBlocking {
+        val square = Contract.computationWithArgs<Int, Int>()
+        val total = AtomicInteger()
+        val done = AtomicInteger()
+        val askers = (0 until 20).map {
+            transformer {
+                onSignal<Start> {
+                    repeat(500) { i -> total.addAndGet(compute(square, i % 10)) }
+                    done.incrementAndGet()
+                }
+            }
+        }
+        val sut = router(transformer { computation(square) { it * it } }, *askers.toTypedArray())
+        sut.ready()
+
+        sut.process(Start)
+        awaitCount(done, 20, timeoutMs = 10_000)
+
+        assertEquals(20 * 50 * (0 until 10).sumOf { it * it }, total.get())
+    }
 }

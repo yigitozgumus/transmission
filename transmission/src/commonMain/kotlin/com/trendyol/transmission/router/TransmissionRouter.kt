@@ -9,8 +9,6 @@ import com.trendyol.transmission.transformer.Transformer
 import com.trendyol.transmission.transformer.checkpoint.CheckpointTracker
 import com.trendyol.transmission.transformer.request.Contract
 import com.trendyol.transmission.transformer.request.QueryHandler
-import com.trendyol.transmission.transformer.request.QueryResult
-import com.trendyol.transmission.transformer.request.QueryType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -147,11 +145,7 @@ class TransmissionRouter internal constructor(
 
     override val effectStream: SharedFlow<Transmission.Effect> = transmissionBus.effectPayloadStream
 
-    private val _queryManager = QueryManager(
-        queryScope = routerScope,
-        routerRef = this@TransmissionRouter,
-        capacity = capacity,
-    )
+    internal val queryManager = QueryManager(routerRef = this@TransmissionRouter)
 
     /**
      * Provides access to the query system for inter-transformer communication.
@@ -162,7 +156,7 @@ class TransmissionRouter internal constructor(
      * @see QueryHandler for available query operations
      * @see com.trendyol.transmission.transformer.request.Contract for defining query contracts
      */
-    val queryHelper: QueryHandler = _queryManager.handler
+    val queryHelper: QueryHandler = queryManager.handler
 
     init {
         if (registerToGlobalRouter) {
@@ -314,13 +308,13 @@ class TransmissionRouter internal constructor(
         }
         transformerSet.forEach { transformer -> transformer.handlerRegistry.freeze() }
         buildRoutingIndexes(transformerSet)
+        queryManager.buildOwnerIndex(transformerSet)
         transformerSet.forEach { transformer ->
             transformer.bind(
                 checkpointTracker = checkpointTracker,
                 dataSink = transmissionBus::publishData,
                 effectSink = ::routeEffect,
-                incomingQuery = _queryManager.incomingQueryResponse,
-                outGoingQuery = _queryManager.outGoingQuery,
+                queryManager = queryManager,
             )
         }
         startIngress()
@@ -409,38 +403,8 @@ class TransmissionRouter internal constructor(
         return transformerSet.any { transformer -> transformer.identity == identity }
     }
 
-    internal fun canResolve(query: QueryType): Boolean {
-        return when (query) {
-            is QueryType.Data<*> -> transformerSet.any { transformer ->
-                transformer.storage.isHolderStateInitialized() && transformer.storage.isHolderDataDefined(
-                    query.key
-                )
-            }
-
-            is QueryType.Computation<*> -> transformerSet.any { transformer ->
-                transformer.storage.hasComputation(query.key)
-            }
-
-            is QueryType.ComputationWithArgs<*, *> -> transformerSet.any { transformer ->
-                transformer.storage.hasComputation(query.key)
-            }
-
-            is QueryType.Execution -> transformerSet.any { transformer ->
-                transformer.storage.hasExecution(query.key)
-            }
-
-            is QueryType.ExecutionWithArgs<*> -> transformerSet.any { transformer ->
-                transformer.storage.hasExecution(query.key)
-            }
-        }
-    }
-
-    internal fun receiveGlobalQuery(query: QueryType) {
-        _queryManager.processGlobalQuery(query)
-    }
-
-    internal fun receiveGlobalQueryResult(result: QueryResult) {
-        _queryManager.receiveGlobalQueryResult(result)
+    internal fun canResolve(kind: QueryManager.Kind, key: String): Boolean {
+        return queryManager.ownerOf(kind, key) != null
     }
 
     internal fun contractConflictsWith(other: TransmissionRouter): List<String> {

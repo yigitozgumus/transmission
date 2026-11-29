@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Router global registration controls with `registerToGlobalRouter(...)` and duplicate global contract validation with `validateGlobalContracts(...)`.
 - Cross-router effect and query routing through the global router registry.
 - Comprehensive documentation with practical examples.
+- Opt-in JVM benchmarks: `./gradlew :transmission:jvmTest -Pbenchmark`.
 - `ContractNotFoundException`, thrown to the caller when a queried data holder or computation exists in no router.
 
 ### Changed
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each transformer now processes signals, effects and executions through one mailbox, one at a time and in arrival order. Previously signal and effect handlers of the same transformer ran in parallel, and executions ran outside the transformer.
 - `send(data)`, `publish(effect)` and `execute(...)` no longer suspend. Effects go straight into the target transformers' mailboxes.
 - **Breaking:** observer streams (`streamData`, `streamEffect`) no longer apply backpressure to transformers. Up to `Capacity` items are kept for observers that have not subscribed yet or are behind; beyond that the oldest are dropped. Use `Capacity.Unlimited` to never drop.
+- Queries are answered directly instead of through router channels: `getData` reads the owner's storage, computations run in the caller's coroutine, and executions go to the owner's mailbox. Owners are found through an index built at initialization. Cancelling a caller now cancels its computation.
 - `process`, `send` and `tryProcess` share one ordered, unbounded router inbox: calls are routed in caller order, and transmissions sent before initialization completes are delivered once the router is ready. `tryProcess` is now all-or-nothing and returns `false` only after `clear()`.
 
 ### Fixed
@@ -31,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A data holder's initial value could be published after its first update.
 - A handler waiting on a checkpoint could never be released by its own transformer's later signals.
 - Signal throughput improved from about 2–3.6M to 3.3–7.7M messages/s, and effects from about 0.9M to 1.4M/s (JVM, real dispatcher).
+- `compute()` round trip dropped from 22–54 µs to under 0.5 µs and no longer grows with the number of transformers.
 - A handler exception no longer stops the transformer from processing later signals and effects; it is reported through `onError`.
 - Several handlers waiting on the same checkpoint are now released one per validation, in arrival order, instead of all but the latest waiting forever.
 - A transformer querying a contract owned by another global router no longer hangs.

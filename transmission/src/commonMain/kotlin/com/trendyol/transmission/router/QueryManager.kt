@@ -1,306 +1,168 @@
 package com.trendyol.transmission.router
 
 import com.trendyol.transmission.Transmission
-import com.trendyol.transmission.identifier.IdentifierGenerator
+import com.trendyol.transmission.transformer.Transformer
 import com.trendyol.transmission.transformer.request.Contract
 import com.trendyol.transmission.transformer.request.ContractNotFoundException
 import com.trendyol.transmission.transformer.request.QueryHandler
-import com.trendyol.transmission.transformer.request.QueryResult
-import com.trendyol.transmission.transformer.request.QueryType
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.consumeAsFlow
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.cancellation.CancellationException
 
+/**
+ * Answers queries for a router without messaging.
+ *
+ * - Data queries read the owner's storage directly.
+ * - Computations run in the caller's coroutine, outside the owner's mailbox; they should only read state.
+ * - Executions are handed to the owner's mailbox synchronously, so they keep call order and run serialized with
+ *   the owner's handlers.
+ *
+ * Owners are found through an index built at initialization, falling back to a scan for contracts registered later.
+ * When no local transformer owns a contract, the first other globally registered router that does answers it.
+ */
 internal class QueryManager(
-    private val queryScope: CoroutineScope,
     private val routerRef: TransmissionRouter,
-    private val capacity: Capacity = Capacity.Default,
 ) {
 
-    private val pendingRouterQueries = mutableMapOf<String, CompletableDeferred<QueryResult>>()
-    private val pendingRouterQueriesLock = Mutex()
+    internal enum class Kind(val label: String) {
+        DataHolder("dataHolder"),
+        Computation("computation"),
+        Execution("execution"),
+    }
 
-    val outGoingQuery: Channel<QueryType> = Channel(capacity = capacity.value)
-    private val queryResultChannel: Channel<QueryResult> = Channel(capacity = capacity.value)
+    @Volatile
+    private var dataOwners: Map<String, Transformer> = emptyMap()
 
-    val incomingQueryResponse = queryResultChannel.receiveAsFlow()
-        .shareIn(queryScope, SharingStarted.Lazily)
+    @Volatile
+    private var computationOwners: Map<String, Transformer> = emptyMap()
 
-    init {
-        queryScope.launch {
-            outGoingQuery.consumeAsFlow().collect { processQuery(it) }
+    @Volatile
+    private var executionOwners: Map<String, Transformer> = emptyMap()
+
+    fun buildOwnerIndex(transformers: Collection<Transformer>) {
+        dataOwners = transformers.ownersBy { it.storage.holderKeys() }
+        computationOwners = transformers.ownersBy { it.storage.computationKeys() }
+        executionOwners = transformers.ownersBy { it.storage.executionKeys() }
+    }
+
+    private inline fun Collection<Transformer>.ownersBy(keys: (Transformer) -> Set<String>): Map<String, Transformer> {
+        val owners = LinkedHashMap<String, Transformer>()
+        forEach { transformer -> keys(transformer).forEach { key -> owners.getOrPut(key) { transformer } } }
+        return owners
+    }
+
+    internal fun ownerOf(kind: Kind, key: String): Transformer? {
+        return when (kind) {
+            Kind.DataHolder -> dataOwners[key]
+                ?: routerRef.transformerSet.find { it.storage.isHolderDataDefined(key) }
+
+            Kind.Computation -> computationOwners[key]
+                ?: routerRef.transformerSet.find { it.storage.hasComputation(key) }
+
+            Kind.Execution -> executionOwners[key]
+                ?: routerRef.transformerSet.find { it.storage.hasExecution(key) }
         }
     }
 
-    private suspend fun awaitRouterQueryResult(
-        queryIdentifier: String,
-        sendQuery: suspend () -> Unit,
-    ): QueryResult {
-        val result = CompletableDeferred<QueryResult>()
-        pendingRouterQueriesLock.withLock {
-            pendingRouterQueries[queryIdentifier] = result
-        }
+    private fun remoteRouter(kind: Kind, key: String, allowGlobal: Boolean): TransmissionRouter? {
+        return if (allowGlobal) GlobalTransmissionRouter.resolverFor(routerRef, kind, key) else null
+    }
+
+    private fun notFound(kind: Kind, key: String, debugName: String?) =
+        ContractNotFoundException(contractType = kind.label, contractName = debugName?.let { "$it ($key)" } ?: key)
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <D : Transmission.Data?> getData(contract: Contract.DataHolder<D>, allowGlobal: Boolean = true): D {
+        val owner = ownerOf(Kind.DataHolder, contract.key)
+            ?: return remoteRouter(Kind.DataHolder, contract.key, allowGlobal)
+                ?.queryManager?.getData(contract, allowGlobal = false)
+                ?: throw notFound(Kind.DataHolder, contract.key, contract.debugName)
+        return owner.storage.getHolderDataByKey(contract.key) as D
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    internal suspend fun <D : Any?> compute(
+        contract: Contract.Computation<D>,
+        invalidate: Boolean,
+        allowGlobal: Boolean = true,
+    ): D {
+        val owner = ownerOf(Kind.Computation, contract.key)
+            ?: return remoteRouter(Kind.Computation, contract.key, allowGlobal)
+                ?.queryManager?.compute(contract, invalidate, allowGlobal = false)
+                ?: throw notFound(Kind.Computation, contract.key, contract.debugName)
+        return owner.runComputation {
+            storage.getComputationByKey(contract.key)?.getResult(communicationScope, invalidate)
+        } as D
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    internal suspend fun <A : Any, D : Any?> compute(
+        contract: Contract.ComputationWithArgs<A, D>,
+        args: A,
+        invalidate: Boolean,
+        allowGlobal: Boolean = true,
+    ): D {
+        val owner = ownerOf(Kind.Computation, contract.key)
+            ?: return remoteRouter(Kind.Computation, contract.key, allowGlobal)
+                ?.queryManager?.compute(contract, args, invalidate, allowGlobal = false)
+                ?: throw notFound(Kind.Computation, contract.key, contract.debugName)
+        return owner.runComputation {
+            storage.getComputationByKey<A>(contract.key)?.getResult(communicationScope, invalidate, args)
+        } as D
+    }
+
+    /** Runs a computation for its owner; a failure is reported to the owner and rethrown to the caller. */
+    private suspend inline fun Transformer.runComputation(block: Transformer.() -> Any?): Any? {
         try {
-            sendQuery()
-            return result.await().also { it.failure?.let { failure -> throw failure } }
-        } finally {
-            pendingRouterQueriesLock.withLock {
-                pendingRouterQueries.remove(queryIdentifier)
-            }
+            return block()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (throwable: Throwable) {
+            reportError(throwable)
+            throw throwable
         }
     }
 
-    private suspend fun completeRouterQuery(result: QueryResult) {
-        val pendingQuery = pendingRouterQueriesLock.withLock {
-            pendingRouterQueries[result.resultIdentifier]
+    internal fun execute(contract: Contract.Execution, allowGlobal: Boolean = true) {
+        val owner = ownerOf(Kind.Execution, contract.key)
+        if (owner == null) {
+            remoteRouter(Kind.Execution, contract.key, allowGlobal)?.queryManager?.execute(contract, allowGlobal = false)
+            return
         }
-        pendingQuery?.complete(result)
+        owner.enqueueExecution {
+            owner.storage.getExecutionByKey(contract.key)?.execute(owner.communicationScope)
+        }
     }
 
-    val handler = object : QueryHandler {
-
-        override suspend fun <D : Transmission.Data?> getData(contract: Contract.DataHolder<D>): D {
-            val queryIdentifier = IdentifierGenerator.generateIdentifier()
-            val result = awaitRouterQueryResult(queryIdentifier) {
-                outGoingQuery.send(
-                    QueryType.Data(
-                        sender = routerRef.routerName,
-                        contract = contract,
-                        queryIdentifier = queryIdentifier
-                    )
-                )
-            } as QueryResult.Data<D>
-            return result.data
+    internal fun <A : Any> execute(contract: Contract.ExecutionWithArgs<A>, args: A, allowGlobal: Boolean = true) {
+        val owner = ownerOf(Kind.Execution, contract.key)
+        if (owner == null) {
+            remoteRouter(Kind.Execution, contract.key, allowGlobal)
+                ?.queryManager?.execute(contract, args, allowGlobal = false)
+            return
         }
-
-        override suspend fun <D : Any?> compute(
-            contract: Contract.Computation<D>,
-            invalidate: Boolean,
-        ): D {
-            val queryIdentifier = IdentifierGenerator.generateIdentifier()
-            val result = awaitRouterQueryResult(queryIdentifier) {
-                outGoingQuery.send(
-                    QueryType.Computation(
-                        sender = routerRef.routerName,
-                        contract = contract,
-                        invalidate = invalidate,
-                        queryIdentifier = queryIdentifier
-                    )
-                )
-            } as QueryResult.Computation<D>
-            return result.data
+        owner.enqueueExecution {
+            owner.storage.getExecutionByKey<A>(contract.key)?.execute(owner.communicationScope, args)
         }
+    }
+
+    /** Query access for code outside transformers, exposed as [TransmissionRouter.queryHelper]. */
+    val handler: QueryHandler = object : QueryHandler {
+        override suspend fun <D : Transmission.Data?> getData(contract: Contract.DataHolder<D>): D =
+            this@QueryManager.getData(contract)
+
+        override suspend fun <D : Any?> compute(contract: Contract.Computation<D>, invalidate: Boolean): D =
+            this@QueryManager.compute(contract, invalidate)
 
         override suspend fun <A : Any, D : Any?> compute(
             contract: Contract.ComputationWithArgs<A, D>,
             args: A,
             invalidate: Boolean,
-        ): D {
-            val queryIdentifier = IdentifierGenerator.generateIdentifier()
-            val result = awaitRouterQueryResult(queryIdentifier) {
-                outGoingQuery.send(
-                    QueryType.ComputationWithArgs(
-                        sender = routerRef.routerName,
-                        contract = contract,
-                        args = args,
-                        invalidate = invalidate,
-                        queryIdentifier = queryIdentifier
-                    )
-                )
-            } as QueryResult.Computation<D>
-            return result.data
-        }
+        ): D = this@QueryManager.compute(contract, args, invalidate)
 
-        override suspend fun execute(contract: Contract.Execution) {
-            outGoingQuery.send(
-                QueryType.Execution(
-                    contract = contract,
-                )
-            )
-        }
+        override suspend fun execute(contract: Contract.Execution) =
+            this@QueryManager.execute(contract)
 
-        override suspend fun <A : Any> execute(
-            contract: Contract.ExecutionWithArgs<A>,
-            args: A,
-        ) {
-            outGoingQuery.send(
-                QueryType.ExecutionWithArgs(
-                    contract = contract,
-                    args = args,
-                )
-            )
-        }
+        override suspend fun <A : Any> execute(contract: Contract.ExecutionWithArgs<A>, args: A) =
+            this@QueryManager.execute(contract, args)
     }
-
-    // region process queries
-
-    internal fun processGlobalQuery(query: QueryType) = processQuery(query, allowGlobalFallback = false)
-
-    internal fun receiveGlobalQueryResult(result: QueryResult) {
-        queryScope.launch {
-            deliverLocally(result)
-        }
-    }
-
-    private suspend fun deliverLocally(result: QueryResult) {
-        if (result.owner == routerRef.routerName) {
-            completeRouterQuery(result)
-        } else {
-            queryResultChannel.send(result)
-        }
-    }
-
-    /**
-     * Executions are handed to their owner's mailbox synchronously, so `execute` calls keep their call order and run
-     * serialized with the owner's handlers. Data and computation queries are answered concurrently.
-     */
-    private fun processQuery(query: QueryType, allowGlobalFallback: Boolean = true) {
-        when (query) {
-            is QueryType.Computation<*> -> processComputationQuery(query, allowGlobalFallback)
-            is QueryType.Data<*> -> processDataQuery(query, allowGlobalFallback)
-            is QueryType.ComputationWithArgs<*, *> -> processComputationQueryWithArgs(query, allowGlobalFallback)
-            is QueryType.Execution -> processExecution(query, allowGlobalFallback)
-            is QueryType.ExecutionWithArgs<*> -> processExecutionWithArgs(query, allowGlobalFallback)
-        }
-    }
-
-    private suspend fun sendQueryResult(result: QueryResult) {
-        val origin = result.originRouter
-        if (origin != null && origin != routerRef.routerName && GlobalTransmissionRouter.routeQueryResult(result)) {
-            return
-        }
-        deliverLocally(result)
-    }
-
-    private fun notFound(type: String, key: String, debugName: String?) =
-        ContractNotFoundException(contractType = type, contractName = debugName?.let { "$it ($key)" } ?: key)
-
-    private fun processDataQuery(
-        query: QueryType.Data<*>,
-        allowGlobalFallback: Boolean,
-    ) = queryScope.launch {
-        val dataHolder = routerRef.transformerSet
-            .filter { it.storage.isHolderStateInitialized() }
-            .find { it.storage.isHolderDataDefined(query.key) }
-        if (dataHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
-            return@launch
-        }
-        sendQueryResult(
-            QueryResult.Data(
-                owner = query.sender,
-                key = query.key,
-                data = dataHolder?.storage?.getHolderDataByKey(query.key),
-                resultIdentifier = query.queryIdentifier,
-                originRouter = query.originRouter,
-                failure = if (dataHolder == null) {
-                    notFound("dataHolder", query.key, query.contract.debugName)
-                } else {
-                    null
-                },
-            )
-        )
-    }
-
-    private fun processComputationQuery(
-        query: QueryType.Computation<*>,
-        allowGlobalFallback: Boolean,
-    ) = queryScope.launch {
-        val computationHolder = routerRef.transformerSet
-            .find { it.storage.hasComputation(query.key) }
-        if (computationHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
-            return@launch
-        }
-        val outcome: Result<Any?> = if (computationHolder == null) {
-            Result.failure(notFound("computation", query.key, query.contract.debugName))
-        } else {
-            runCatching {
-                computationHolder.storage.getComputationByKey(query.key)
-                        ?.getResult(computationHolder.communicationScope, query.invalidate)
-            }.onFailure { computationHolder.reportError(it) }
-        }
-        sendQueryResult(
-            QueryResult.Computation(
-                owner = query.sender,
-                key = query.key,
-                data = outcome.getOrNull(),
-                resultIdentifier = query.queryIdentifier,
-                originRouter = query.originRouter,
-                failure = outcome.exceptionOrNull(),
-            )
-        )
-    }
-
-    private fun processComputationQueryWithArgs(
-        query: QueryType.ComputationWithArgs<*, *>,
-        allowGlobalFallback: Boolean,
-    ) = queryScope.launch {
-        val computationHolder = routerRef.transformerSet
-            .find { it.storage.hasComputation(query.key) }
-        if (computationHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
-            return@launch
-        }
-        val outcome: Result<Any?> = if (computationHolder == null) {
-            Result.failure(notFound("computation", query.key, query.contract.debugName))
-        } else {
-            runCatching {
-                computationHolder.storage.getComputationByKey<Any>(query.key)
-                        ?.getResult(
-                            computationHolder.communicationScope,
-                            query.invalidate,
-                            query.args
-                        )
-            }.onFailure { computationHolder.reportError(it) }
-        }
-        sendQueryResult(
-            QueryResult.Computation(
-                owner = query.sender,
-                key = query.key,
-                data = outcome.getOrNull(),
-                resultIdentifier = query.queryIdentifier,
-                originRouter = query.originRouter,
-                failure = outcome.exceptionOrNull(),
-            )
-        )
-    }
-
-    private fun processExecution(
-        query: QueryType.Execution,
-        allowGlobalFallback: Boolean,
-    ) {
-        val executionHolder = routerRef.transformerSet
-            .find { it.storage.hasExecution(query.key) }
-        if (executionHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
-            return
-        }
-        executionHolder ?: return
-        executionHolder.enqueueExecution {
-            executionHolder.storage.getExecutionByKey(query.key)
-                ?.execute(executionHolder.communicationScope)
-        }
-    }
-
-    private fun <A : Any> processExecutionWithArgs(
-        query: QueryType.ExecutionWithArgs<A>,
-        allowGlobalFallback: Boolean,
-    ) {
-        val executionHolder = routerRef.transformerSet
-            .find { it.storage.hasExecution(query.key) }
-        if (executionHolder == null && allowGlobalFallback && GlobalTransmissionRouter.routeQuery(routerRef, query)) {
-            return
-        }
-        executionHolder ?: return
-        executionHolder.enqueueExecution {
-            executionHolder.storage.getExecutionByKey<A>(query.key)
-                ?.execute(executionHolder.communicationScope, query.args)
-        }
-    }
-
-    // endregion
 }

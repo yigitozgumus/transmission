@@ -4,15 +4,13 @@ import com.trendyol.transmission.ExperimentalTransmissionApi
 import com.trendyol.transmission.InternalTransmissionApi
 import com.trendyol.transmission.Transmission
 import com.trendyol.transmission.identifier.IdentifierGenerator
-import com.trendyol.transmission.router.Capacity
+import com.trendyol.transmission.router.QueryManager
 import com.trendyol.transmission.transformer.checkpoint.CheckpointHandler
 import com.trendyol.transmission.transformer.checkpoint.CheckpointTracker
 import com.trendyol.transmission.transformer.checkpoint.CheckpointValidator
 import com.trendyol.transmission.transformer.HandlerParker
 import com.trendyol.transmission.transformer.handler.CommunicationScope
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -22,38 +20,14 @@ import kotlinx.coroutines.sync.withLock
 @ExperimentalTransmissionApi
 internal class TransformerQueryDelegate(
     private val checkpointTrackerProvider: () -> CheckpointTracker?,
-    identity: Contract.Identity,
-    capacity: Capacity,
-    scope: CoroutineScope,
+    private val queryManagerProvider: () -> QueryManager?,
     private val parker: HandlerParker,
 ) {
-    val outGoingQuery: Channel<QueryType> = Channel(capacity = capacity.value)
-    private val pendingQueries = mutableMapOf<String, CompletableDeferred<QueryResult>>()
-    private val pendingQueriesLock = Mutex()
 
-    suspend fun receiveQueryResult(result: QueryResult) {
-        val pendingQuery = pendingQueriesLock.withLock {
-            pendingQueries[result.resultIdentifier]
-        }
-        pendingQuery?.complete(result)
-    }
-
-    private suspend fun awaitQueryResult(
-        queryIdentifier: String,
-        sendQuery: suspend () -> Unit,
-    ): QueryResult {
-        val result = CompletableDeferred<QueryResult>()
-        pendingQueriesLock.withLock {
-            pendingQueries[queryIdentifier] = result
-        }
-        try {
-            sendQuery()
-            return result.await().also { it.failure?.let { failure -> throw failure } }
-        } finally {
-            pendingQueriesLock.withLock {
-                pendingQueries.remove(queryIdentifier)
-            }
-        }
+    private fun queryManager(): QueryManager {
+        return queryManagerProvider() ?: error(
+            "Queries can only be used after the transformer is bound to a router."
+        )
     }
 
     private fun tracker(): CheckpointTracker {
@@ -167,67 +141,22 @@ internal class TransformerQueryDelegate(
 
     val queryHandler: QueryHandler = object : QueryHandler {
 
-        override suspend fun <D : Transmission.Data?> getData(contract: Contract.DataHolder<D>): D {
-            val queryIdentifier = IdentifierGenerator.generateIdentifier()
-            val result = awaitQueryResult(queryIdentifier) {
-                outGoingQuery.send(
-                    QueryType.Data(
-                        sender = identity.key,
-                        contract = contract,
-                        queryIdentifier = queryIdentifier
-                    )
-                )
-            } as QueryResult.Data<D>
-            return result.data
-        }
+        override suspend fun <D : Transmission.Data?> getData(contract: Contract.DataHolder<D>): D =
+            queryManager().getData(contract)
 
-        override suspend fun <D : Any?> compute(
-            contract: Contract.Computation<D>, invalidate: Boolean
-        ): D {
-            val queryIdentifier = IdentifierGenerator.generateIdentifier()
-            val result = awaitQueryResult(queryIdentifier) {
-                outGoingQuery.send(
-                    QueryType.Computation(
-                        sender = identity.key,
-                        contract = contract,
-                        invalidate = invalidate,
-                        queryIdentifier = queryIdentifier
-                    )
-                )
-            } as QueryResult.Computation<D>
-            return result.data
-        }
+        override suspend fun <D : Any?> compute(contract: Contract.Computation<D>, invalidate: Boolean): D =
+            queryManager().compute(contract, invalidate)
 
         override suspend fun <A : Any, D : Any?> compute(
-            contract: Contract.ComputationWithArgs<A, D>, args: A, invalidate: Boolean
-        ): D {
-            val queryIdentifier = IdentifierGenerator.generateIdentifier()
-            val result = awaitQueryResult(queryIdentifier) {
-                outGoingQuery.send(
-                    QueryType.ComputationWithArgs(
-                        sender = identity.key,
-                        contract = contract,
-                        args = args,
-                        invalidate = invalidate,
-                        queryIdentifier = queryIdentifier
-                    )
-                )
-            } as QueryResult.Computation<D>
-            return result.data
-        }
+            contract: Contract.ComputationWithArgs<A, D>,
+            args: A,
+            invalidate: Boolean,
+        ): D = queryManager().compute(contract, args, invalidate)
 
-        override suspend fun execute(contract: Contract.Execution) {
-            outGoingQuery.send(
-                QueryType.Execution(contract = contract)
-            )
-        }
+        override suspend fun execute(contract: Contract.Execution) =
+            queryManager().execute(contract)
 
-        override suspend fun <A : Any> execute(
-            contract: Contract.ExecutionWithArgs<A>, args: A
-        ) {
-            outGoingQuery.send(
-                QueryType.ExecutionWithArgs(contract = contract, args = args)
-            )
-        }
+        override suspend fun <A : Any> execute(contract: Contract.ExecutionWithArgs<A>, args: A) =
+            queryManager().execute(contract, args)
     }
 }

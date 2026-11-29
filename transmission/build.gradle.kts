@@ -27,3 +27,13 @@ kotlin {
 }
 
 
+
+// Benchmarks are opt-in: ./gradlew :transmission:jvmTest -Pbenchmark
+tasks.withType<Test>().configureEach {
+    if (project.hasProperty("benchmark")) {
+        filter { includeTestsMatching("com.trendyol.transmission.benchmark.*") }
+        testLogging { showStandardStreams = true }
+    } else {
+        exclude("**/benchmark/**")
+    }
+}

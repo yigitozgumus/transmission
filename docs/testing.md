@@ -2,6 +2,44 @@
 
 The Transmission library includes a comprehensive testing framework that makes it easy to test your Transformers, business logic, and communication flows in isolation.
 
+
+## Test DSL
+
+For transformers built with `transformer { }`, `transmission-test` offers a test DSL that reads like the user's actions:
+fake what the transformer depends on, send messages in order, then await what it produced.
+
+```kotlin
+@Test
+fun `address then payment places the order and empties the cart`() = checkoutTransformer(gateway, dispatcher).test(dispatcher) {
+    fake(Cart.summary) { cart }               // answer a query another transformer would serve
+    val clearCart = fake(Cart.clear)          // accept a command and count its calls
+
+    send(CheckoutSignal.Start)
+    send(CheckoutSignal.SubmitAddress(address))
+    send(CheckoutSignal.SubmitPayment(goodCard))
+
+    assertEquals(CheckoutStep.Confirmed("TS-1001"), awaitState(Checkout.state).step)
+    assertEquals(CheckoutEffect.OrderPlaced("TS-1001", 3600), awaitEffect<CheckoutEffect.OrderPlaced>())
+    assertEquals(1, clearCart.calls)
+}
+```
+
+| Function | What it does |
+| --- | --- |
+| `fake(query) { }`, `fake(queryWith) { args -> }` | Answers a query in place of the transformer that serves it |
+| `fake(state, value)` | Publishes a value as another transformer's state |
+| `fake(command)` | Accepts a command; the result records `calls` (or the arguments) |
+| `send(message)` | Sends a signal or an effect, in order with earlier sends |
+| `awaitState(handle)` | The handle's value once everything sent so far has been handled |
+| `awaitData<T>()`, `awaitEffect<T>()` | The next data or effect of that type, skipping others; on failure, lists everything seen |
+| `expectNoEffects()` | Fails if an effect not yet awaited was published |
+| `settle()` | Runs every pending message; handlers waiting in `awaitSignal` count as settled |
+
+Create the transformer with the same `StandardTestDispatcher` you pass to `test`: processing then runs on the test
+scheduler, and delays in fakes run in virtual time. Fakes must be declared before the first `send`.
+
+The rest of this page covers the classic `TransmissionTest` harness, which also works with transformers built with
+`transformer { }`.
 ## Testing Dependencies
 
 Add the testing module to your project:

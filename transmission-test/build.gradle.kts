@@ -1,26 +1,21 @@
 plugins {
-    id("com.yigitozgumus.transmission.android.library")
     id("com.yigitozgumus.transmission.kotlin.multiplatform")
     id("com.yigitozgumus.transmission.publish")
     id("com.yigitozgumus.transmission.dokka")
 }
 
-android {
-    namespace = "com.yigitozgumus.transmission.test"
-}
-
 kotlin {
+    android {
+        namespace = "com.yigitozgumus.transmission.test"
+    }
     sourceSets {
-        applyDefaultHierarchyTemplate()
+        // A test library: its test dependencies are part of its API.
         commonMain.dependencies {
             api(project(":transmission"))
+            api(libs.kotlinx.coroutines.test)
+            api(kotlin("test"))
             implementation(libs.kotlinx.coroutines.core)
-            implementation(libs.kotlinx.coroutines.test)
-            implementation(libs.junit)
-            implementation(kotlin("test"))
             implementation(libs.turbine)
         }
     }
 }
-
-

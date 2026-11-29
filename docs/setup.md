@@ -2,6 +2,15 @@
 
 This guide provides instructions for adding the Transmission library to your Kotlin Multiplatform project.
 
+## Requirements
+
+| | Minimum |
+| --- | --- |
+| Kotlin | 2.3 (the library is built with 2.4) |
+| JVM and Android bytecode | Java 21 |
+| Android | minSdk 23 |
+| iOS targets | `iosArm64`, `iosSimulatorArm64` (no `iosX64`) |
+
 ## Gradle Setup
 
 ### Maven Central (Recommended)
@@ -141,13 +150,16 @@ project/
 ```kotlin
 plugins {
     kotlin("multiplatform")
-    kotlin("native.cocoapods")
-    id("com.android.library")
+    id("com.android.kotlin.multiplatform.library") // AGP 9: the Android target of a KMP library
 }
 
 kotlin {
-    android()
-    iosX64()
+    android {
+        namespace = "com.example.shared"
+        compileSdk = 37
+        minSdk = 23
+    }
+    jvm()
     iosArm64()
     iosSimulatorArm64()
 
@@ -155,7 +167,7 @@ kotlin {
         val commonMain by getting {
             dependencies {
                 implementation("com.yigitozgumus:transmission:<latest-version>")
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             }
         }
         

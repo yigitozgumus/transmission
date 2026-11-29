@@ -1,8 +1,8 @@
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
 plugins {
-    alias(libs.plugins.jetbrainsKotlinJvm)
-    id("org.jetbrains.intellij.platform") version "2.6.0"
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.intellij.platform)
 }
 
 group = providers.gradleProperty("GROUP").get()
@@ -27,7 +27,6 @@ dependencies {
         
         pluginVerifier()
         zipSigner()
-        instrumentationTools()
     }
 }
 
@@ -64,6 +63,8 @@ tasks {
     withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+            // The IDE (2024.3+) provides the Kotlin standard library: stay within its API.
+            apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
         }
     }
 }

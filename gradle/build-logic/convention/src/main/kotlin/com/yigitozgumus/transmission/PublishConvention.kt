@@ -1,6 +1,5 @@
 package com.yigitozgumus.transmission
 
-import com.vanniktech.maven.publish.SonatypeHost
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import com.vanniktech.maven.publish.MavenPublishBaseExtension
@@ -13,7 +12,7 @@ class PublishConvention : Plugin<Project> {
         version = rootProject.property("VERSION_NAME") as String
 
         extensions.configure<MavenPublishBaseExtension>("mavenPublishing") {
-            publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
+            publishToMavenCentral()
 
             pom {
                 name.set(project.name.replaceFirstChar { it.uppercase() })

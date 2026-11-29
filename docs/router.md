@@ -197,7 +197,7 @@ val queryHelper: QueryHandler = router.queryHelper
 
 The shop runs four routers, one per screen ViewModel. Catalog, cart and checkout join the global router so they can
 exchange effects and queries; the lab router stays isolated. A small base class owns a named router and reports what
-flows through it to the in-app inspector (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/inspector/InspectedRouterViewModel.kt`):
+flows through it to the in-app inspector (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/inspector/InspectedRouterViewModel.kt`):
 
 ```kotlin
 abstract class InspectedRouterViewModel(
@@ -231,7 +231,7 @@ class CartViewModel(
 
 ### Wiring with Koin
 
-Transformers are factories, so every ViewModel's router owns its own instances (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/di/ShopModule.kt`):
+Transformers are factories, so every ViewModel's router owns its own instances (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/di/ShopModule.kt`):
 
 ```kotlin
 val transformerModule = module {

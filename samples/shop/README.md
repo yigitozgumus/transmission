@@ -8,10 +8,20 @@ effects and data flowing between routers.
 
 | Platform | Command |
 | --- | --- |
-| Desktop | `./gradlew :samples:shop:run` |
-| Android | `./gradlew :samples:shop:installDebug` |
+| Desktop | `./gradlew :samples:shop:desktopApp:run` |
+| Android | `./gradlew :samples:shop:androidApp:installDebug` |
 | iOS | Open `samples/shop/iosApp/ShopIOSApp.xcodeproj` in Xcode and run |
-| Tests | `./gradlew :samples:shop:desktopTest` |
+| Tests | `./gradlew :samples:shop:shared:desktopTest` |
+
+The sample follows the Kotlin Multiplatform layout for AGP 9: shared code in one module and one entry point per
+platform.
+
+| Module | Contents |
+| --- | --- |
+| `samples/shop/shared` | All screens, ViewModels, transformers and tests; builds the `Shop` iOS framework |
+| `samples/shop/androidApp` | `MainActivity`, `ShopApplication`, manifest and resources |
+| `samples/shop/desktopApp` | `main()` for the desktop window |
+| `samples/shop/iosApp` | Xcode project that embeds the `Shop` framework |
 
 ## What each screen shows
 
@@ -40,7 +50,7 @@ Try it:
 
 ## Tests
 
-`src/commonTest` shows both testing styles:
+`shared/src/commonTest` shows both testing styles:
 
 - `CatalogTransformerTest`, `CartTransformerTest`, `CheckoutTransformerTest`: one transformer with `transmission-test`,
   mocking the contracts it depends on, including a two-checkpoint checkout.

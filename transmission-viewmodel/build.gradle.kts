@@ -1,27 +1,22 @@
 plugins {
-    id("com.yigitozgumus.transmission.android.library")
     id("com.yigitozgumus.transmission.kotlin.multiplatform")
     id("com.yigitozgumus.transmission.publish")
     id("com.yigitozgumus.transmission.dokka")
 }
 
-android {
-    namespace = "com.yigitozgumus.transmission.viewmodel"
-}
-
 kotlin {
+    android {
+        namespace = "com.yigitozgumus.transmission.viewmodel"
+    }
     sourceSets {
-        applyDefaultHierarchyTemplate()
         commonMain.dependencies {
             api(project(":transmission"))
+            api(libs.jetbrains.lifecycle.viewmodel)
             implementation(libs.kotlinx.coroutines.core)
-            implementation(libs.kotlinx.coroutines.test)
-            implementation(libs.lifecycle.viewmodel.compose)
-            implementation(libs.junit)
+        }
+        commonTest.dependencies {
             implementation(kotlin("test"))
-            implementation(libs.turbine)
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }
-
-

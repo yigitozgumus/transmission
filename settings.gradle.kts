@@ -1,31 +1,44 @@
 pluginManagement {
-	repositories {
-		google {
-			content {
-				includeGroupByRegex("com\\.android.*")
-				includeGroupByRegex("com\\.google.*")
-				includeGroupByRegex("androidx.*")
-			}
-		}
-		mavenCentral()
-		gradlePluginPortal()
-	}
+    includeBuild("gradle/build-logic")
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
+
+plugins {
+    // Downloads a matching JDK when a toolchain (JDK 21) is not installed locally.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 dependencyResolutionManagement {
-	repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
-	repositories {
-		google()
-		mavenCentral()
-		gradlePluginPortal()
-		maven { url = uri("https://www.jetbrains.com/intellij-repository/releases") }
-	}
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
 
 rootProject.name = "transmission"
+
+// Library
 include(":transmission")
-include(":transmission-id-processor")
-include(":transmission-test")
 include(":transmission-viewmodel")
-include(":samples:shop")
-includeBuild("gradle/build-logic")
+include(":transmission-test")
+include(":transmission-id-processor")
+
+// Tooling
 include(":transmission-visualizer")
+
+// Sample: shared KMP code plus one entry point per platform (iOS lives in samples/shop/iosApp)
+include(":samples:shop:shared")
+include(":samples:shop:androidApp")
+include(":samples:shop:desktopApp")

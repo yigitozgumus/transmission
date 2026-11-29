@@ -1,8 +1,36 @@
 # DataHolder
 
-**DataHolder** is a state management component within Transformers that provides thread-safe, reactive state management with automatic data publishing capabilities.
+State is the data a transformer owns and publishes. With `transformer { }`, declare it with `state(...)`: the result
+is a `StateFlow` whose every change is published to observers and readable by other transformers.
 
-## Overview
+## State in the Builder
+
+```kotlin
+object Cart : Contracts() {
+    val state by state<CartState>()
+}
+
+fun cartTransformer() = transformer(Cart) {
+    val cart = state(Cart.state, CartState())
+
+    on<CartSignal.RemovePromo> { cart.update { it.copy(promo = null) } }
+    handle(Cart.clear) { cart.value = CartState() }
+}
+```
+
+- **Assign or update:** `cart.value = …` or `cart.update { … }`. Each change is published; assigning an equal value
+  publishes nothing.
+- **Initial value:** published when the transformer joins a router, before any message is handled.
+- **Readers:** other transformers call `Cart.state()`; UI code uses `router.state(Cart.state, CartState())`, which
+  starts from the current value.
+- **Without a handle:** `state(initial)` publishes by type only, for state nobody reads by name.
+- **Concurrency:** change state only from this transformer's handlers and commands, which never run concurrently.
+
+## Classic API
+
+Classic transformers create state with `dataHolder(initialValue, contract)`. The builder's `state(...)` is built on the same mechanism, so both behave identically.
+
+### Overview
 
 DataHolders allow Transformers to maintain internal state that can be:
 - Updated safely from multiple coroutines
@@ -10,9 +38,9 @@ DataHolders allow Transformers to maintain internal state that can be:
 - Queried by other Transformers through contracts
 - Tracked for debugging purposes
 
-## Basic Usage
+### Basic Usage
 
-### Creating a DataHolder
+#### Creating a DataHolder
 
 ```kotlin
 class UserTransformer : Transformer() {
@@ -39,7 +67,7 @@ class UserTransformer : Transformer() {
 }
 ```
 
-### Data Classes for State
+#### Data Classes for State
 
 ```kotlin
 data class UserState(
@@ -59,7 +87,7 @@ data class InputUiState(
 ) : Transmission.Data
 ```
 
-## DataHolder Interface
+### DataHolder Interface
 
 ```kotlin
 interface TransmissionDataHolder<T : Transmission.Data?> {
@@ -69,15 +97,15 @@ interface TransmissionDataHolder<T : Transmission.Data?> {
 }
 ```
 
-### Methods
+#### Methods
 
 - **`getValue()`**: Get the current state value
 - **`update(updater)`**: Update state synchronously  
 - **`updateAndGet(updater)`**: Update state and return the new value
 
-## Creation Options
+### Creation Options
 
-### Basic DataHolder
+#### Basic DataHolder
 
 ```kotlin
 // Automatically publishes updates to data stream
@@ -87,7 +115,7 @@ val holder = dataHolder(
 )
 ```
 
-### DataHolder Without Auto-Publishing
+#### DataHolder Without Auto-Publishing
 
 ```kotlin
 // Manual control over when to publish
@@ -98,40 +126,7 @@ val holder = dataHolder(
 )
 ```
 
-## Example from the Shop Sample
-
-The cart keeps its whole state in one data holder. Every `update` publishes the new `CartState`, and other routers
-read it through the holder's contract (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/cart/CartTransformer.kt`):
-
-```kotlin
-class CartTransformer(
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
-) : Transformer(identity = CartContracts.identity, dispatcher = dispatcher) {
-
-    private val state = dataHolder(CartState(), CartContracts.state)
-
-    init {
-        configure {
-            onSignal<CartSignal.ChangeQuantity> { signal ->
-                state.update { cart ->
-                    cart.copy(
-                        lines = cart.lines
-                            .map { if (it.product.id == signal.productId) it.copy(quantity = it.quantity + signal.delta) else it }
-                            .filter { it.quantity > 0 }
-                    )
-                }
-            }
-            computation(CartContracts.summary) { state.getValue() }
-            execution(CartContracts.clear) { state.update { CartState() } }
-        }
-    }
-}
-```
-
-Handlers of one transformer never run at the same time, so a plain `var` next to a data holder is safe too. The
-catalog keeps the loaded products in `private var allProducts` and only publishes the filtered view.
-
-## Thread Safety
+### Thread Safety
 
 DataHolders are thread-safe and use internal locking:
 
@@ -153,9 +148,9 @@ class ConcurrentTransformer : Transformer() {
 }
 ```
 
-## Advanced Usage
+### Advanced Usage
 
-### Conditional Updates
+#### Conditional Updates
 
 ```kotlin
 class ValidationTransformer : Transformer() {
@@ -184,7 +179,7 @@ class ValidationTransformer : Transformer() {
 }
 ```
 
-### Using updateAndGet
+#### Using updateAndGet
 
 ```kotlin
 class StatefulTransformer : Transformer() {
@@ -209,7 +204,7 @@ class StatefulTransformer : Transformer() {
 }
 ```
 
-### Manual Publishing Control
+#### Manual Publishing Control
 
 ```kotlin
 class BatchTransformer : Transformer() {
@@ -241,7 +236,7 @@ class BatchTransformer : Transformer() {
 }
 ```
 
-## Integration with Computations
+### Integration with Computations
 
 DataHolders work seamlessly with computations for inter-transformer communication:
 
@@ -282,7 +277,7 @@ class ConsumerTransformer : Transformer() {
 }
 ```
 
-## Error Handling
+### Error Handling
 
 Handle errors in state updates gracefully:
 
@@ -317,9 +312,9 @@ class SafeTransformer : Transformer() {
 }
 ```
 
-## Complex State Management
+### Complex State Management
 
-### Nested State Updates
+#### Nested State Updates
 
 ```kotlin
 data class ComplexState(
@@ -370,9 +365,9 @@ class ComplexTransformer : Transformer() {
 }
 ```
 
-## Best Practices
+### Best Practices
 
-### 1. Use Immutable Data Classes
+#### 1. Use Immutable Data Classes
 
 ```kotlin
 // Good - immutable data class
@@ -388,7 +383,7 @@ data class UserState(
 ) : Transmission.Data
 ```
 
-### 2. Provide Default Values
+#### 2. Provide Default Values
 
 ```kotlin
 // Good - sensible defaults
@@ -399,7 +394,7 @@ data class AppState(
 ) : Transmission.Data
 ```
 
-### 3. Keep State Focused
+#### 3. Keep State Focused
 
 ```kotlin
 // Good - focused state
@@ -424,7 +419,7 @@ data class MixedState(
 ) : Transmission.Data
 ```
 
-### 4. Handle Null States Carefully
+#### 4. Handle Null States Carefully
 
 ```kotlin
 // Explicit nullable handling

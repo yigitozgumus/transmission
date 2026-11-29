@@ -1,12 +1,61 @@
 # TransmissionRouter
 
-The **TransmissionRouter** is the central hub that manages communication between all Transformers in your application. It receives Signals from the UI, distributes them to appropriate Transformers, collects their outputs, and provides streams for data consumption.
+A router connects transformers: it delivers signals and effects, answers queries, and streams data and effects to
+observers. Create it from a coroutine scope so it lives exactly as long as the scope.
 
-For Android development, consider using **RouterViewModel** which provides a simplified, lifecycle-aware wrapper around TransmissionRouter.
+## Creating a Router
 
-## Basic Setup
+```kotlin
+class CartViewModel(cart: Transformer, promotions: Transformer) : ViewModel() {
+    private val router = viewModelScope.router("cart-router", cart, promotions) { global() }
 
-### Simple Router Creation
+    val state: StateFlow<CartState> = router.state(Cart.state, CartState())
+
+    fun applyPromo(code: String) = router.process(CartSignal.ApplyPromo(code))
+}
+```
+
+- **Lifecycle:** `scope.router(name, transformers…)` clears the router and its transformers when the scope ends;
+  there is nothing to clear by hand and no base class to extend.
+- **Global routing:** routers are isolated by default. Call `global()` on every router that should exchange effects
+  and queries with other routers.
+- **Options:** the trailing block also takes `setCapacity(...)`, `addDispatcher(...)` and the other builder options
+  below.
+
+## Sending and Observing
+
+| You want to | Write |
+| --- | --- |
+| Send a signal or effect | `router.process(message)` (in caller order; buffered until the router is ready) |
+| Follow a feature's state | `router.state(handle, initial)`: a `StateFlow` starting from the current value |
+| Every new value of a state | `router.stream(handle)` |
+| Data or effects by type | `router.streamData<T>()`, `router.streamEffect<T>()` |
+| Query from outside a transformer | `router.queryHelper.compute(handle.contract)` |
+
+Observer streams keep up to `Capacity` items for observers that have not subscribed yet or are behind, then drop the
+oldest; transformers are never slowed down by observers. `router.state(...)` always reflects the latest value.
+
+## In the Shop
+
+Each screen's ViewModel owns one scoped router. Catalog, cart and checkout call `global()`, so the catalog's
+`AddItem` effect reaches the cart and checkout can query the cart; the lab router stays isolated. Transformers are
+created per ViewModel in the Koin module:
+
+```kotlin
+val viewModelModule = module {
+    viewModel { CatalogViewModel(catalogTransformer(get())) }
+    viewModel { CartViewModel(cartTransformer(), promotionTransformer()) }
+    viewModel { CheckoutViewModel(checkoutTransformer(get())) }
+}
+```
+
+## Classic API
+
+Routers can also be created with `TransmissionRouter { }` and cleared with `router.clear()`, and ViewModels can extend `RouterViewModel`, which owns a router and offers stream helpers. Both keep working.
+
+### Basic Setup
+
+#### Simple Router Creation
 
 ```kotlin
 val router = TransmissionRouter {
@@ -18,7 +67,7 @@ val router = TransmissionRouter {
 }
 ```
 
-### With Custom Configuration
+#### With Custom Configuration
 
 ```kotlin
 val router = TransmissionRouter {
@@ -28,7 +77,7 @@ val router = TransmissionRouter {
 }
 ```
 
-## Creation API
+### Creation API
 
 Create routers with the builder function from `com.yigitozgumus.transmission.router.builder.TransmissionRouter`:
 
@@ -49,9 +98,9 @@ Important builder options:
 - `registerToGlobalRouter(enabled)`: opt in/out of process-wide router registration. Disabled by default.
 - `validateGlobalContracts(enabled)`: fail initialization when another globally registered router exposes duplicate data/computation/execution contracts. Disabled by default.
 
-## Builder Configuration
+### Builder Configuration
 
-### Adding Transformers
+#### Adding Transformers
 
 ```kotlin
 // Direct transformer set
@@ -68,7 +117,7 @@ val router = TransmissionRouter {
 }
 ```
 
-### Setting Capacity
+#### Setting Capacity
 
 Capacity sets how many data and effect items the router keeps for observers (`streamData`, `streamEffect`)
 that have not subscribed yet or are falling behind. When the buffer is full the oldest items are dropped, so a slow
@@ -87,7 +136,7 @@ Capacity.Custom(128) // value must be between 0 and 256
 Capacity.Unlimited
 ```
 
-### Custom Dispatcher
+#### Custom Dispatcher
 
 ```kotlin
 val router = TransmissionRouter {
@@ -96,7 +145,7 @@ val router = TransmissionRouter {
 }
 ```
 
-### Manual Initialization
+#### Manual Initialization
 
 ```kotlin
 val router = TransmissionRouter {
@@ -107,9 +156,9 @@ val router = TransmissionRouter {
 router.initialize(myTransformerSetLoader)
 ```
 
-## Processing Transmissions
+### Processing Transmissions
 
-### Processing Signals
+#### Processing Signals
 
 ```kotlin
 // Process signals from UI
@@ -118,7 +167,7 @@ router.process(RefreshDataSignal)
 router.process(CounterSignal.Increment)
 ```
 
-### Processing Effects
+#### Processing Effects
 
 ```kotlin
 // Process effects (typically from other transformers)
@@ -126,9 +175,9 @@ router.process(LoggingEffect("Manual log entry"))
 router.process(NotificationEffect("Custom notification"))
 ```
 
-## Data Streams
+### Data Streams
 
-### Observing All Data
+#### Observing All Data
 
 ```kotlin
 // Collect all data from all transformers
@@ -143,7 +192,7 @@ lifecycleScope.launch {
 }
 ```
 
-### Filtering Specific Data Types
+#### Filtering Specific Data Types
 
 ```kotlin
 // Observe only user data
@@ -167,7 +216,7 @@ lifecycleScope.launch {
 }
 ```
 
-## Effect Streams
+### Effect Streams
 
 Access to the effect stream for monitoring:
 
@@ -180,7 +229,7 @@ lifecycleScope.launch {
 }
 ```
 
-## Query Helper
+### Query Helper
 
 The router provides a query helper for debugging and monitoring:
 
@@ -191,66 +240,9 @@ val queryHelper: QueryHandler = router.queryHelper
 // (Specific usage depends on your debugging needs)
 ```
 
-## Complete Examples
+### Advanced Features
 
-### Shop App from Sample
-
-The shop runs four routers, one per screen ViewModel. Catalog, cart and checkout join the global router so they can
-exchange effects and queries; the lab router stays isolated. A small base class owns a named router and reports what
-flows through it to the in-app inspector (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/inspector/InspectedRouterViewModel.kt`):
-
-```kotlin
-abstract class InspectedRouterViewModel(
-    private val routerName: String,
-    transformers: Set<Transformer>,
-    global: Boolean,
-) : RouterViewModel(
-    transformerSet = transformers,
-    config = RouterViewModelConfig(
-        identity = Contract.identity(routerName),
-        registerToGlobalRouter = global,
-    ),
-) {
-    override fun onProcessSignal(signal: Transmission.Signal) = log(EntryKind.Signal, signal)
-    override fun onEffect(effect: Transmission.Effect) = log(EntryKind.Effect, effect)
-    override fun onData(data: Transmission.Data) = log(EntryKind.Data, data)
-    // ...
-}
-
-class CartViewModel(
-    cartTransformer: CartTransformer,
-    promotionTransformer: PromotionTransformer,
-) : InspectedRouterViewModel("cart-router", setOf(cartTransformer, promotionTransformer), global = true) {
-
-    // Follows the cart's data holder; starts from its current value even if published before this line ran.
-    val state: StateFlow<CartState> = streamDataAsState(CartContracts.state, CartState())
-
-    fun applyPromo(code: String) = processSignal(CartSignal.ApplyPromo(code))
-}
-```
-
-### Wiring with Koin
-
-Transformers are factories, so every ViewModel's router owns its own instances (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/di/ShopModule.kt`):
-
-```kotlin
-val transformerModule = module {
-    factory { CatalogTransformer(get()) }
-    factory { CartTransformer() }
-    factory { PromotionTransformer() }
-    factory { CheckoutTransformer(get()) }
-}
-
-val viewModelModule = module {
-    viewModel { CatalogViewModel(get()) }
-    viewModel { CartViewModel(get(), get()) }
-    viewModel { CheckoutViewModel(get()) }
-}
-```
-
-## Advanced Features
-
-### Custom Transformer Set Loader
+#### Custom Transformer Set Loader
 
 For complex applications, you might want to load transformers dynamically:
 
@@ -276,7 +268,7 @@ val router = TransmissionRouter {
 }
 ```
 
-### Multiple Routers and Global Routing
+#### Multiple Routers and Global Routing
 
 Routers are isolated by default. Routers that opt in with `registerToGlobalRouter()` join the process-wide global router, which allows:
 
@@ -308,9 +300,9 @@ val router = TransmissionRouter {
 }
 ```
 
-## Lifecycle Management
+### Lifecycle Management
 
-### Proper Cleanup
+#### Proper Cleanup
 
 ```kotlin
 class MyRepository {
@@ -334,9 +326,9 @@ class MyViewModel : ViewModel() {
 }
 ```
 
-### Integration with Dependency Injection
+#### Integration with Dependency Injection
 
-#### Hilt Example
+##### Hilt Example
 
 ```kotlin
 @Module
@@ -362,7 +354,7 @@ object TransmissionModule {
 }
 ```
 
-#### Koin Example
+##### Koin Example
 
 ```kotlin
 val transmissionModule = module {
@@ -383,7 +375,7 @@ val transmissionModule = module {
 }
 ```
 
-## Error Handling
+### Error Handling
 
 The router includes built-in error handling:
 
@@ -399,9 +391,9 @@ class SafeTransformer : Transformer() {
 }
 ```
 
-## Performance Considerations
+### Performance Considerations
 
-### Capacity Settings
+#### Capacity Settings
 
 ```kotlin
 // For high-throughput applications
@@ -417,7 +409,7 @@ val router = TransmissionRouter {
 }
 ```
 
-### Dispatcher Selection
+#### Dispatcher Selection
 
 ```kotlin
 // For CPU-intensive work
@@ -439,11 +431,11 @@ val router = TransmissionRouter {
 }
 ```
 
-# RouterViewModel
+### RouterViewModel
 
 **RouterViewModel** is a convenience wrapper around TransmissionRouter that extends `androidx.lifecycle.ViewModel`. It's fully Kotlin Multiplatform compatible and provides automatic setup, lifecycle management, and simplified stream handling across all platforms.
 
-## Key Features
+#### Key Features
 
 - **Automatic Setup**: Router is configured and initialized automatically
 - **Lifecycle Management**: Router cleanup is handled in `onCleared()`
@@ -453,9 +445,9 @@ val router = TransmissionRouter {
 - **StateFlow Helpers**: Built-in methods for converting streams to StateFlow
 - **Error Handling**: Built-in error handling with `onError` callback
 
-## Basic Usage
+#### Basic Usage
 
-### Simple Implementation
+##### Simple Implementation
 
 ```kotlin
 class UserViewModel : RouterViewModel(
@@ -496,7 +488,7 @@ class UserViewModel : RouterViewModel(
 }
 ```
 
-### Advanced Configuration
+##### Advanced Configuration
 
 ```kotlin
 class FeatureViewModel : RouterViewModel(
@@ -529,9 +521,9 @@ class FeatureViewModel : RouterViewModel(
 }
 ```
 
-## Configuration Options
+#### Configuration Options
 
-### RouterViewModelConfig
+##### RouterViewModelConfig
 
 ```kotlin
 data class RouterViewModelConfig(
@@ -542,7 +534,7 @@ data class RouterViewModelConfig(
 )
 ```
 
-### Usage with Configuration
+##### Usage with Configuration
 
 ```kotlin
 // High-performance configuration
@@ -556,9 +548,9 @@ class MyViewModel : RouterViewModel(transformers, config) {
 }
 ```
 
-## Stream Helpers
+#### Stream Helpers
 
-### StateFlow Creation
+##### StateFlow Creation
 
 State helpers share in `viewModelScope` and start eagerly, so data published while the UI is not collecting is not
 missed. Prefer the contract-based variant for data holders: it follows one holder and starts from its current value.
@@ -566,7 +558,7 @@ missed. Prefer the contract-based variant for data holders: it follows one holde
 ```kotlin
 class ShoppingViewModel : RouterViewModel(shoppingTransformers) {
     // Follows one data holder; starts from its current value
-    val cartState = streamDataAsState(CartContracts.state, CartData.Empty)
+    val cartState = streamDataAsState(Cart.state, CartData.Empty)
 
     // Latest data of a type, from any transformer
     val productsState = streamDataAsState<ProductListData>(ProductListData.Loading)
@@ -582,7 +574,7 @@ class ShoppingViewModel : RouterViewModel(shoppingTransformers) {
 }
 ```
 
-### Type-Safe Stream Access
+##### Type-Safe Stream Access
 
 ```kotlin
 class ChatViewModel : RouterViewModel(chatTransformers) {
@@ -605,9 +597,9 @@ class ChatViewModel : RouterViewModel(chatTransformers) {
 }
 ```
 
-## Dependency Injection Integration
+#### Dependency Injection Integration
 
-### Hilt Example
+##### Hilt Example
 
 ```kotlin
 @HiltViewModel
@@ -625,7 +617,7 @@ class MainViewModel @Inject constructor(
 }
 ```
 
-### Koin Example
+##### Koin Example
 
 ```kotlin
 val viewModelModule = module {
@@ -647,7 +639,7 @@ class UserViewModel(
 }
 ```
 
-## Error Handling
+#### Error Handling
 
 ```kotlin
 class RobustViewModel : RouterViewModel(transformers) {
@@ -671,7 +663,7 @@ class RobustViewModel : RouterViewModel(transformers) {
 }
 ```
 
-## Multiplatform Support
+#### Multiplatform Support
 
 RouterViewModel is built using `androidx.lifecycle.ViewModel` which is fully multiplatform:
 
@@ -686,7 +678,7 @@ This means you can use RouterViewModel across all supported platforms:
 - **Desktop**: JVM-based lifecycle management  
 - **Web**: Kotlin/JS lifecycle management
 
-### Platform-Specific Considerations
+##### Platform-Specific Considerations
 
 While RouterViewModel works on all platforms, you may want different configurations per platform:
 
@@ -713,9 +705,9 @@ class MyViewModel : RouterViewModel(
 )
 ```
 
-## Comparison: Direct Router vs RouterViewModel
+#### Comparison: Direct Router vs RouterViewModel
 
-### Direct TransmissionRouter
+##### Direct TransmissionRouter
 
 ```kotlin
 class ManualViewModel : ViewModel() {
@@ -745,7 +737,7 @@ class ManualViewModel : ViewModel() {
 }
 ```
 
-### RouterViewModel
+##### RouterViewModel
 
 ```kotlin
 class SimpleViewModel : RouterViewModel(transformers) {
@@ -765,9 +757,9 @@ class SimpleViewModel : RouterViewModel(transformers) {
 }
 ```
 
-## Best Practices for RouterViewModel
+#### Best Practices for RouterViewModel
 
-### 1. Use StateFlow for UI State
+##### 1. Use StateFlow for UI State
 
 ```kotlin
 class GoodViewModel : RouterViewModel(transformers) {
@@ -780,7 +772,7 @@ class GoodViewModel : RouterViewModel(transformers) {
 }
 ```
 
-### 2. Handle Effects Properly
+##### 2. Handle Effects Properly
 
 ```kotlin
 class EffectHandlingViewModel : RouterViewModel(transformers) {
@@ -799,7 +791,7 @@ class EffectHandlingViewModel : RouterViewModel(transformers) {
 }
 ```
 
-### 3. Use Configuration for Performance
+##### 3. Use Configuration for Performance
 
 ```kotlin
 // ✅ Good: Configure based on use case
@@ -819,7 +811,7 @@ class IOIntensiveViewModel : RouterViewModel(
 )
 ```
 
-## Best Practices
+#### Best Practices
 
 1. **Single Router per Feature**: Use one router per logical feature or module
 2. **Proper Cleanup**: Always call `router.clear()` when done

@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+
 package com.yigitozgumus.transmission.transformer.handler
 
 import com.yigitozgumus.transmission.ExperimentalTransmissionApi

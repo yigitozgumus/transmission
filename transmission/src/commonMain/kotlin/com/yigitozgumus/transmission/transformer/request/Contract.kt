@@ -378,6 +378,7 @@ sealed interface Contract {
          * ```
          */
         @ExperimentalTransmissionApi
+        @Deprecated("Checkpoints are replaced by awaitSignal in transformer { } handlers: on<Start> { val step = awaitSignal<NextStep>() }. Removed in 3.0.")
         fun checkpoint(debugName: String? = null): Checkpoint.Default {
             return Checkpoint.Default(
                 key = IdentifierGenerator.generateIdentifier(),
@@ -403,6 +404,7 @@ sealed interface Contract {
          * ```
          */
         @ExperimentalTransmissionApi
+        @Deprecated("Checkpoints are replaced by awaitSignal in transformer { } handlers: on<Start> { val step = awaitSignal<NextStep>() }. Removed in 3.0.")
         fun <A : Any> checkpointWithArgs(debugName: String? = null): Checkpoint.WithArgs<A> {
             return Checkpoint.WithArgs(
                 key = IdentifierGenerator.generateIdentifier(),

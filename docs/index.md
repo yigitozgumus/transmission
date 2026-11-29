@@ -21,47 +21,44 @@ dependencies {
 ## Quick Start
 
 ```kotlin
+import com.yigitozgumus.transmission.Contracts
 import com.yigitozgumus.transmission.Transmission
-import com.yigitozgumus.transmission.router.builder.TransmissionRouter
-import com.yigitozgumus.transmission.router.streamData
-import com.yigitozgumus.transmission.transformer.Transformer
-import com.yigitozgumus.transmission.transformer.configure
+import com.yigitozgumus.transmission.router
+import com.yigitozgumus.transmission.state
+import com.yigitozgumus.transmission.transformer
 
-object Increment : Transmission.Signal
-data class CounterData(val count: Int) : Transmission.Data
+data object Increment : Transmission.Signal
+data class Count(val value: Int) : Transmission.Data
 
-class CounterTransformer : Transformer() {
-    private var count = 0
-
-    init {
-        configure {
-            onSignal<Increment> {
-                count += 1
-                send(CounterData(count))
-            }
-        }
-    }
+object Counter : Contracts() {
+    val count by state<Count>()
 }
 
-val router = TransmissionRouter {
-    addTransformerSet(setOf(CounterTransformer()))
+fun counterTransformer() = transformer(Counter) {
+    val count = state(Counter.count, Count(0))
+    on<Increment> { count.update { Count(it.value + 1) } }
 }
 
-router.process(Increment)
-
-router.streamData<CounterData>().collect { data ->
-    println(data.count)
+class CounterViewModel : ViewModel() {
+    private val router = viewModelScope.router("counter", counterTransformer())
+    val count: StateFlow<Count> = router.state(Counter.count, Count(0))
+    fun increment() = router.process(Increment)
 }
 ```
 
 ## Core Concepts
 
-- **Signals**: inputs from UI or external events.
-- **Effects**: asynchronous messages between transformers. Effects can be broadcast with `publish(effect)` or targeted with `send(effect, identity)`.
-- **Data**: output values observed from router streams.
-- **Transformers**: business-logic units that handle signals/effects, update data holders, and expose computations or executions.
-- **TransmissionRouter**: coordinates transformers, streams data/effects, and ids queries.
-- **Contracts**: typed keys for identities, data holders, computations, executions, and checkpoints.
+- **Signals** come from outside the router, such as the UI. **Effects** travel between transformers. Both are
+  **messages** a transformer handles with `on<T>`.
+- **Data** is what observers receive: published state and anything a handler `emit`s.
+- **Transformers** own state and handle messages one at a time, in order. Build them with `transformer { }`.
+- **Contracts** objects declare a feature's state, queries and commands; handlers call them like functions
+  (`Cart.summary()`, `Cart.clear()`).
+- **Routers** connect transformers. Create them with `scope.router(...)`; call `global()` to talk to other routers.
+- **Tests** use `transformer.test { send(...); awaitState(...) }` from `transmission-test`.
+
+The classic API (transformer classes with `configure { }`, `Contract` factories, `RouterViewModel`) keeps working; each
+page below ends with a section on it.
 
 ## Documentation
 

@@ -1,8 +1,101 @@
 # Transformer
 
-A **Transformer** is the core component that processes transmissions and contains your business logic. Transformers receive Signals and Effects, process them, and produce Data or additional Effects.
+A transformer is a unit of business logic: it owns state, handles signals and effects, and serves queries and
+commands to other transformers. Build one with `transformer { }`; the result is a regular `Transformer` that any
+router accepts.
 
-## Basic Structure
+## Building a Transformer
+
+```kotlin
+fun cartTransformer() = transformer(Cart) {
+    val cart = state(Cart.state, CartState())                  // published on every change
+
+    on<CartEffect.AddItem> { effect ->
+        val product = Catalog.productById(effect.productId) ?: return@on   // query another transformer
+        cart.update { it.add(product) }
+    }
+    on<CartSignal.ChangeQuantity> { signal -> cart.update { it.changeQuantity(signal.productId, signal.delta) } }
+
+    answer(Cart.summary) { cart.value }                         // serve a query
+    handle(Cart.clear) { cart.value = CartState() }             // serve a command
+
+    onError { throwable -> log(throwable) }
+}
+```
+
+| Builder function | Purpose |
+| --- | --- |
+| `transformer(name) { }` / `transformer(contracts) { }` | Creates the transformer; with a `Contracts` object, others can target it with `publish(effect, to = Cart)` |
+| `state(handle, initial)` | State published as `handle`; a `StateFlow` you assign or `update` |
+| `on<T> { }` | Handles a signal or effect of type `T`; several handlers for one type all run, in order |
+| `accepts<T>()` | Routes `T` here without a handler, for `awaitSignal` |
+| `answer(query) { }` | Serves a query; runs in the caller's coroutine, so read state only |
+| `handle(command) { }` | Serves a command; runs in this transformer's mailbox, in call order |
+| `onError { }`, `onCleared { }` | Called on a handler exception (processing continues) and when the router is cleared |
+
+Inside handlers you can `emit(data)`, `publish(effect)`, `publish(effect, to = …)`, call handles (`Cart.summary()`,
+`Cart.clear()`), and wait for the next message with `awaitSignal<T>()`. See [Handlers](handlers.md) and
+[Transformer Communication](transformer_communication.md).
+
+## A Multi-Step Flow
+
+The shop's checkout is one handler that reads top to bottom. It waits for each of the user's steps with
+`awaitSignal`, giving up its turn while it waits (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/checkout/CheckoutTransformer.kt`):
+
+```kotlin
+fun checkoutTransformer(paymentGateway: PaymentGateway) = transformer(Checkout) {
+    val state = state(Checkout.state, CheckoutState())
+    fun cancelled() { state.value = CheckoutState(message = "Checkout cancelled.") }
+
+    accepts<CheckoutSignal.SubmitAddress>()
+    accepts<CheckoutSignal.SubmitPayment>()
+    accepts<CheckoutSignal.Cancel>()
+
+    on<CheckoutSignal.Start> {
+        val cart = Cart.summary()
+        state.value = CheckoutState(step = CheckoutStep.Address, cart = cart)
+
+        val address = awaitSignal<CheckoutSignal.SubmitAddress>(cancelOn = CheckoutSignal.Cancel::class)
+            ?.address ?: return@on cancelled()
+        state.update { it.copy(step = CheckoutStep.Payment, address = address) }
+
+        while (true) {
+            val payment = awaitSignal<CheckoutSignal.SubmitPayment>(cancelOn = CheckoutSignal.Cancel::class)
+                ?.payment ?: return@on cancelled()
+            val orderId = try {
+                paymentGateway.charge(payment, cart.totalCents)
+            } catch (declined: PaymentDeclinedException) {
+                state.update { it.copy(step = CheckoutStep.Payment, message = declined.message) }
+                continue
+            }
+            Cart.clear()
+            publish(CheckoutEffect.OrderPlaced(orderId, cart.totalCents))
+            state.update { it.copy(step = CheckoutStep.Confirmed(orderId)) }
+            return@on
+        }
+    }
+}
+```
+
+## Concurrency Guarantees
+
+Each transformer processes its signals, effects and commands one at a time, in arrival order, through a single
+mailbox. Handlers of one transformer never run concurrently, so plain `var` state inside a transformer is safe.
+
+- Messages from one sender to one transformer arrive in the order they were sent.
+- `router.process(...)` calls are routed in caller order; calls made before the router finishes initializing are delivered once it is ready.
+- Data from one transformer reaches observers in the order it was sent; initial data holder values come first.
+- Different transformers run concurrently. There is no global order across transformers.
+- `emit`, `publish` and commands (`Cart.clear()`) never suspend. Queries and state reads (`Cart.summary()`, `Cart.state()`) wait for their answer while keeping the turn.
+- `awaitSignal` gives up the turn while waiting, so other messages can run; the next matching message goes to the waiting handler, which continues right after it.
+- `answer` blocks run in the caller's coroutine, outside the owner's mailbox, and should only read state. Cancelling the caller cancels them.
+- Queries are answered directly, without messaging: state reads use the owner's storage, and commands go to the owner's mailbox in call order.
+
+## Classic API
+
+Transformers can also be classes configured with `configure { }`, using the contracts and data holders described below. This API keeps working, and the two styles mix: every handle exposes its classic contract as `handle.contract`.
+
+### Basic Structure
 
 Use `configure { ... }` to declare handlers, computations, executions, data holders, and lifecycle callbacks together:
 
@@ -42,7 +135,7 @@ val myTransformer = transformer {
 
 Older override-based definitions still work, but `handlers`, `computations`, and `executions` replacement DSLs are deprecated in favor of `configure`.
 
-## Constructor Parameters
+### Constructor Parameters
 
 ```kotlin
 open class Transformer(
@@ -56,11 +149,11 @@ open class Transformer(
 - **dispatcher**: Coroutine dispatcher for processing (defaults to `Dispatchers.Default`)
 - **capacity**: Buffer capacity for internal channels
 
-## Handlers
+### Handlers
 
 Handlers define how your Transformer responds to incoming Signals and Effects.
 
-### Signal Handlers
+#### Signal Handlers
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -78,7 +171,7 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-### Effect Handlers
+#### Effect Handlers
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -90,49 +183,18 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-### Example from the Shop Sample
-
-A transformer can be very small. The promotions transformer validates a code and answers only the cart, with a
-targeted effect (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/cart/PromotionTransformer.kt`):
-
-```kotlin
-class PromotionTransformer(
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
-) : Transformer(identity = Contract.identity("promotions"), dispatcher = dispatcher) {
-
-    init {
-        configure {
-            onSignal<CartSignal.ApplyPromo> { signal ->
-                val code = signal.code.trim().uppercase()
-                val percentOff = CODES[code]
-                val outcome = when {
-                    code.isEmpty() -> PromoEffect.Rejected(signal.code, "enter a code")
-                    percentOff == null -> PromoEffect.Rejected(code, "unknown code")
-                    else -> PromoEffect.Applied(Promo(code, percentOff))
-                }
-                send(outcome, CartContracts.identity)
-            }
-        }
-    }
-
-    companion object {
-        val CODES = mapOf("SAVE10" to 10, "HALFOFF" to 50)
-    }
-}
-```
-
-## Communication Scope
+### Communication Scope
 
 Within handler lambdas, you have access to `CommunicationScope` which provides:
 
-### Sending Data
+#### Sending Data
 
 ```kotlin
 // Send data to the router's data stream
 send(UserData(user))
 ```
 
-### Publishing and Targeting Effects
+#### Publishing and Targeting Effects
 
 ```kotlin
 // Broadcast effect to all matching handlers
@@ -145,7 +207,7 @@ send(
 )
 ```
 
-### Query Other Transformers
+#### Query Other Transformers
 
 ```kotlin
 // Compute value from another transformer
@@ -155,7 +217,7 @@ val userData = compute(userDataContract)
 val validationResult = compute(validationContract, inputData)
 ```
 
-### Execute Operations
+#### Execute Operations
 
 ```kotlin
 // Fire-and-forget execution
@@ -165,7 +227,7 @@ execute(cleanupContract)
 execute(logContract, "User action performed")
 ```
 
-## Data Holders
+### Data Holders
 
 Data Holders provide state management within Transformers:
 
@@ -197,13 +259,13 @@ class UserTransformer : Transformer() {
 }
 ```
 
-### Data Holder Features
+#### Data Holder Features
 
 - **Automatic Data Publishing**: Updates are automatically sent to the data stream
 - **Thread-Safe**: Updates are synchronized
 - **State Tracking**: Previous states are tracked for debugging
 
-### Creating Data Holders
+#### Creating Data Holders
 
 ```kotlin
 // Basic data holder
@@ -217,7 +279,7 @@ val holder = dataHolder(
 )
 ```
 
-## Computations
+### Computations
 
 Computations enable inter-transformer communication for retrieving values:
 
@@ -239,7 +301,7 @@ class CalculatorTransformer : Transformer() {
 
 Contract-level caching is enabled when the contract is created, for example `Contract.computation<Result>(useCache = true)`.
 
-### Using Computations
+#### Using Computations
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -257,7 +319,7 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-## Executions
+### Executions
 
 Executions are fire-and-forget operations for side effects:
 
@@ -277,7 +339,7 @@ class LoggingTransformer : Transformer() {
 }
 ```
 
-### Using Executions
+#### Using Executions
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -294,23 +356,9 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-## Concurrency Guarantees
+### Advanced Features
 
-Each transformer processes its signals, effects and executions one at a time, in arrival order, through a single
-mailbox. Handlers of one transformer never run concurrently, so plain `var` state inside a transformer is safe.
-
-- Messages from one sender to one transformer arrive in the order they were sent.
-- `router.process(...)` calls are routed in caller order; calls made before the router finishes initializing are delivered once it is ready.
-- Data from one transformer reaches observers in the order it was sent; initial data holder values come first.
-- Different transformers run concurrently. There is no global order across transformers.
-- `send`, `publish` and `execute` never suspend. `compute` and `getData` wait for their answer while keeping the turn.
-- `pauseOn` gives up the turn while waiting, so other messages, including ones from this transformer, can run and validate the checkpoint. The handler continues right after the message that released it.
-- Computations run in the caller's coroutine, outside the owner's mailbox, and should only read state. Cancelling the caller cancels the computation.
-- Queries are answered directly, without messaging: `getData` reads the owner's storage, and `execute` hands the work to the owner's mailbox in call order.
-
-## Advanced Features
-
-### Checkpoint Tracking (Experimental)
+#### Checkpoint Tracking (Experimental)
 
 Checkpoints enable debugging and flow control:
 
@@ -339,7 +387,7 @@ class ComplexTransformer : Transformer() {
 }
 ```
 
-### Custom Error Handling
+#### Custom Error Handling
 
 ```kotlin
 class SafeTransformer : Transformer() {
@@ -363,7 +411,7 @@ class SafeTransformer : Transformer() {
 }
 ```
 
-### Lifecycle Management
+#### Lifecycle Management
 
 ```kotlin
 class ResourceTransformer : Transformer() {
@@ -378,58 +426,9 @@ class ResourceTransformer : Transformer() {
 }
 ```
 
-## Complete Example from the Shop Sample
+### Best Practices
 
-The checkout is one handler that reads top to bottom. It pauses on a checkpoint for the address, then for the
-payment (again after each declined card), then places the order. While it waits it gives up its turn, so the same
-transformer's `SubmitAddress` and `SubmitPayment` handlers can release it (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/checkout/CheckoutTransformer.kt`):
-
-```kotlin
-onSignal<CheckoutSignal.Start> {
-    val cart = compute(CartContracts.summary)          // reads the cart router
-    if (cart.lines.isEmpty()) {
-        state.update { CheckoutState(message = "Your cart is empty.") }
-        return@onSignal
-    }
-    state.update { CheckoutState(step = CheckoutStep.Address, cart = cart) }
-
-    val address = when (val input = pauseOn(CheckoutContracts.address)) {
-        is StepInput.Submitted -> input.value
-        StepInput.Cancelled -> return@onSignal state.update { CheckoutState(message = "Checkout cancelled.") }
-    }
-    state.update { it.copy(step = CheckoutStep.Payment, address = address) }
-
-    while (true) {
-        val payment = when (val input = pauseOn(CheckoutContracts.payment)) {
-            is StepInput.Submitted -> input.value
-            StepInput.Cancelled -> return@onSignal state.update { CheckoutState(message = "Checkout cancelled.") }
-        }
-        state.update { it.copy(step = CheckoutStep.Placing, message = null) }
-        val orderId = try {
-            paymentGateway.charge(payment, cart.totalCents)
-        } catch (declined: PaymentDeclinedException) {
-            state.update { it.copy(step = CheckoutStep.Payment, message = declined.message) }
-            continue
-        }
-        execute(CartContracts.clear)                       // empties the cart in the cart router
-        publish(CheckoutEffect.OrderPlaced(orderId, cart.totalCents))
-        state.update { it.copy(step = CheckoutStep.Confirmed(orderId)) }
-        return@onSignal
-    }
-}
-
-onSignal<CheckoutSignal.SubmitAddress> { signal ->
-    validate(CheckoutContracts.address, StepInput.Submitted(signal.address))
-}
-
-onSignal<CheckoutSignal.SubmitPayment> { signal ->
-    validate(CheckoutContracts.payment, StepInput.Submitted(signal.payment))
-}
-```
-
-## Best Practices
-
-### 1. Single Responsibility
+#### 1. Single Responsibility
 Keep each Transformer focused on a specific domain:
 
 ```kotlin
@@ -443,7 +442,7 @@ class CacheTransformer : Transformer()
 class AuthAndCacheTransformer : Transformer()
 ```
 
-### 2. Immutable State
+#### 2. Immutable State
 Use immutable data classes for state:
 
 ```kotlin
@@ -454,7 +453,7 @@ data class UserState(
 )
 ```
 
-### 3. Error Handling
+#### 3. Error Handling
 Handle errors gracefully:
 
 ```kotlin
@@ -468,7 +467,7 @@ onSignal<LoadDataSignal> { signal ->
 }
 ```
 
-### 4. Use Contracts for Communication
+#### 4. Use Contracts for Communication
 Define contracts for inter-transformer communication:
 
 ```kotlin

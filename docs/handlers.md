@@ -1,8 +1,60 @@
 # Handlers
 
-**Handlers** define how Transformers respond to incoming Signals and Effects. They contain the core business logic of your application and determine what happens when specific transmissions are received.
+Handlers decide what a transformer does with each message. In `transformer { }`, `on<T>` handles a signal or an
+effect of type `T`; handlers of one transformer run one at a time, in arrival order.
 
-## Overview
+## Handling Messages
+
+```kotlin
+fun cartTransformer() = transformer(Cart) {
+    val cart = state(Cart.state, CartState())
+
+    on<CartEffect.AddItem> { effect ->                 // an effect from another transformer or router
+        val product = Catalog.productById(effect.productId) ?: return@on
+        cart.update { it.add(product) }
+    }
+    on<CartSignal.RemovePromo> {                        // a signal from the UI
+        cart.update { it.copy(promo = null, promoError = null) }
+    }
+}
+```
+
+- Matching is by exact type: a handler for a parent type does not receive subtypes.
+- Several `on<T>` for the same type all run, in registration order.
+- A handler that throws is reported to `onError`; the transformer keeps processing.
+- Handlers can't change after the router starts; declare them all in the builder.
+
+## Waiting for the Next Message
+
+`awaitSignal<T>()` suspends a handler until the next `T` reaches the transformer, and returns it. While it waits the
+handler gives up its turn, so the transformer keeps processing other messages; it continues right after the message
+that released it. Declare awaited types with `accepts<T>()` so the router delivers them:
+
+```kotlin
+accepts<SubmitAddress>()
+accepts<Cancel>()
+
+on<Checkout.Start> {
+    val address = awaitSignal<SubmitAddress>(cancelOn = Cancel::class)?.address ?: return@on cancelled()
+    val confirmed = awaitSignal<Confirm>(timeout = 5.minutes) ?: return@on timedOut()
+}
+```
+
+| Form | Returns |
+| --- | --- |
+| `awaitSignal<T>()` | The next `T` |
+| `awaitSignal<T>(cancelOn = C::class)` | The next `T`, or `null` if a `C` arrives first |
+| `awaitSignal<T>(timeout = d)` | The next `T`, or `null` after `d` |
+
+Because the mailbox is FIFO, sending `Start` and then `SubmitAddress` back to back always works: the waiting handler
+registers before the next message is looked at. Waiting on a type that is never routed here fails immediately with a
+message naming the fix.
+
+## Classic API
+
+Classic transformers register handlers with `onSignal<T>` and `onEffect<T>` inside `configure { }`, and coordinate multi-step flows with checkpoints (`pauseOn` / `validate`), which are deprecated in favour of `awaitSignal`.
+
+### Overview
 
 Handlers are defined within Transformers using the `handlers` DSL:
 
@@ -20,11 +72,11 @@ class MyTransformer : Transformer() {
 }
 ```
 
-## Signal Handlers
+### Signal Handlers
 
 Signal handlers respond to incoming Signals from the UI or external sources.
 
-### Basic Signal Handler
+#### Basic Signal Handler
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -46,7 +98,7 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-### Multiple Signal Handlers
+#### Multiple Signal Handlers
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -67,11 +119,11 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-## Effect Handlers
+### Effect Handlers
 
 Effect handlers respond to Effects, which can come from other Transformers or the same Transformer.
 
-### Basic Effect Handler
+#### Basic Effect Handler
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -88,7 +140,7 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-### Chaining Effects
+#### Chaining Effects
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -113,11 +165,11 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-## Communication Scope
+### Communication Scope
 
 Within handlers, you have access to `CommunicationScope` which provides several operations:
 
-### Sending Data
+#### Sending Data
 
 Data is sent to the router's data stream for UI consumption:
 
@@ -128,7 +180,7 @@ onSignal<LoadUserSignal> { signal ->
 }
 ```
 
-### Publishing and Targeting Effects
+#### Publishing and Targeting Effects
 
 Effects can be broadcast to matching handlers or sent to a specific transformer identity:
 
@@ -145,9 +197,9 @@ onSignal<UserActionSignal> { signal ->
 }
 ```
 
-### Inter-Transformer Communication
+#### Inter-Transformer Communication
 
-#### Computing Values
+##### Computing Values
 
 ```kotlin
 onSignal<CalculateSignal> { signal ->
@@ -161,7 +213,7 @@ onSignal<CalculateSignal> { signal ->
 }
 ```
 
-#### Executing Operations
+##### Executing Operations
 
 ```kotlin
 onSignal<UserActionSignal> { signal ->
@@ -175,45 +227,9 @@ onSignal<UserActionSignal> { signal ->
 }
 ```
 
-## Complete Examples
+### Complete Examples
 
-### Shop Sample: Effect and Signal Handlers
-
-```kotlin
-configure {
-    onEffect<CartEffect.AddItem> { effect ->
-        val product = compute(CatalogContracts.productById, effect.productId) ?: return@onEffect
-        state.update { cart -> /* add or increment the line */ cart }
-    }
-    onEffect<PromoEffect.Applied> { effect ->
-        state.update { it.copy(promo = effect.promo, promoError = null) }
-    }
-    onSignal<CartSignal.RemovePromo> {
-        state.update { it.copy(promo = null, promoError = null) }
-    }
-}
-```
-
-### Shop Sample: Handlers that Release a Waiting Handler
-
-The checkout's submit handlers validate checkpoints that the same transformer's `Start` handler is waiting on. This
-works because a waiting handler gives up its turn:
-
-```kotlin
-onSignal<CheckoutSignal.SubmitAddress> { signal ->
-    validate(CheckoutContracts.address, StepInput.Submitted(signal.address))
-}
-
-onSignal<CheckoutSignal.Cancel> {
-    when (state.getValue().step) {
-        CheckoutStep.Address -> validate(CheckoutContracts.address, StepInput.Cancelled)
-        CheckoutStep.Payment -> validate(CheckoutContracts.payment, StepInput.Cancelled)
-        else -> Unit
-    }
-}
-```
-
-### Complex Business Logic Handler
+#### Complex Business Logic Handler
 
 ```kotlin
 class OrderTransformer : Transformer() {
@@ -310,9 +326,9 @@ class OrderTransformer : Transformer() {
 }
 ```
 
-## Error Handling in Handlers
+### Error Handling in Handlers
 
-### Try-Catch in Handlers
+#### Try-Catch in Handlers
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -331,7 +347,7 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-### Using Result Types
+#### Using Result Types
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -349,9 +365,9 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-## Advanced Handler Patterns
+### Advanced Handler Patterns
 
-### State Machine Pattern
+#### State Machine Pattern
 
 ```kotlin
 class StateMachineTransformer : Transformer() {
@@ -389,7 +405,7 @@ sealed class MachineState : Transmission.Data {
 }
 ```
 
-### Command Pattern
+#### Command Pattern
 
 ```kotlin
 class CommandTransformer : Transformer() {
@@ -430,7 +446,7 @@ sealed class Command {
 }
 ```
 
-### Observer Pattern
+#### Observer Pattern
 
 ```kotlin
 class ObserverTransformer : Transformer() {
@@ -462,7 +478,7 @@ class ObserverTransformer : Transformer() {
 }
 ```
 
-## Testing Handlers
+### Testing Handlers
 
 Handlers are easily testable using the transmission-test module:
 
@@ -486,9 +502,9 @@ fun `should handle login signal correctly`() = transmissionTest {
 }
 ```
 
-## Best Practices
+### Best Practices
 
-### 1. Keep Handlers Focused
+#### 1. Keep Handlers Focused
 
 ```kotlin
 // Good - single responsibility
@@ -507,7 +523,7 @@ onSignal<ProcessEverythingSignal> { signal ->
 }
 ```
 
-### 2. Use Descriptive Signal/Effect Names
+#### 2. Use Descriptive Signal/Effect Names
 
 ```kotlin
 // Good - clear intent
@@ -519,7 +535,7 @@ onSignal<UserSignal> { /* ... */ }
 onEffect<SomeEffect> { /* ... */ }
 ```
 
-### 3. Handle Errors Gracefully
+#### 3. Handle Errors Gracefully
 
 ```kotlin
 onSignal<LoadDataSignal> { signal ->
@@ -533,7 +549,7 @@ onSignal<LoadDataSignal> { signal ->
 }
 ```
 
-### 4. Use Immutable Operations
+#### 4. Use Immutable Operations
 
 ```kotlin
 // Good - immutable updates
@@ -551,7 +567,7 @@ onSignal<UpdateUserSignal> { signal ->
 }
 ```
 
-### 5. Chain Related Operations
+#### 5. Chain Related Operations
 
 ```kotlin
 // Good - clear flow

@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+
 package com.yigitozgumus.transmissiontest
 
 import com.yigitozgumus.transmission.ExperimentalTransmissionApi
@@ -259,6 +261,7 @@ private constructor(
      * ```
      */
     @ExperimentalTransmissionApi
+    @Deprecated("Checkpoints are replaced by awaitSignal; with the test DSL, send the next step instead: send(NextStep). Removed in 3.0.")
     fun <A : Any> checkpointWithArgs(
         checkpoint: Contract.Checkpoint.WithArgs<A>,
         args: A
@@ -292,6 +295,7 @@ private constructor(
      * ```
      */
     @ExperimentalTransmissionApi
+    @Deprecated("Checkpoints are replaced by awaitSignal; with the test DSL, send the next step instead: send(NextStep). Removed in 3.0.")
     fun checkpoint(checkpoint: Contract.Checkpoint.Default): TransmissionTest {
         mockTransformers += CheckpointTransformer({ checkpoint }, dispatcher)
         orderedCheckpoints.plusAssign(checkpoint)

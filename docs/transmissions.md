@@ -6,11 +6,16 @@ A **Transmission** is the fundamental unit of information in the Transmission li
 
 ```kotlin
 sealed interface Transmission {
-    interface Signal : Transmission
-    interface Effect : Transmission  
-    interface Data : Transmission
+    sealed interface Message : Transmission   // anything a transformer handles
+    interface Signal : Message                // from outside the router, such as the UI
+    interface Effect : Message                // between transformers
+    interface Data : Transmission             // to observers
 }
 ```
+
+`Message` is the common parent of signals and effects: `on<T>` in `transformer { }` accepts either kind, and
+`on<T>` rejects `Data` at compile time. Because `Message` is sealed, an exhaustive `when` over `Transmission` still
+needs only `Signal`, `Effect` and `Data` branches.
 
 ## Signal
 
@@ -160,33 +165,23 @@ graph TD
 
 ## Processing in Transformers
 
-Here's how transmissions are processed within Transformers:
+A transformer handles signals and effects with `on<T>`, and produces data and further effects:
 
 ```kotlin
-class ExampleTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        // Handle incoming Signal
-        onSignal<SearchSignal> { signal ->
-            // Can produce Effects
-            publish(LogEffect("Searching for: ${signal.query}", LogLevel.INFO))
-            
-            // Can produce Data directly
-            send(SearchResultsData(searchResults = performSearch(signal.query)))
-        }
-        
-        // Handle incoming Effect  
-        onEffect<LogEffect> { effect ->
-            // Process the effect
-            logger.log(effect.level, effect.message)
-            
-            // Can produce other Effects
-            if (effect.level == LogLevel.ERROR) {
-                publish(NotificationEffect("Error occurred"))
-            }
-        }
+fun searchTransformer(api: SearchApi) = transformer("search") {
+    on<SearchSignal> { signal ->
+        publish(LogEffect("Searching for: ${signal.query}", LogLevel.INFO))   // an effect
+        emit(SearchResultsData(api.search(signal.query)))                     // data for observers
+    }
+    on<LogEffect> { effect ->
+        logger.log(effect.level, effect.message)
+        if (effect.level == LogLevel.ERROR) publish(NotificationEffect("Error occurred"))
     }
 }
 ```
+
+Classic transformers use `onSignal<T>`, `onEffect<T>` and `send(data)` inside `configure { }`; see
+[Handlers](handlers.md).
 
 ## Best Practices
 

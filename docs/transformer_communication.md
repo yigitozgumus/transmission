@@ -1,14 +1,59 @@
 # Transformer Communication
 
-Transformers in the Transmission library can communicate with each other through several mechanisms: Effects, Computations, Executions, and Checkpoints. This enables complex business logic flows while maintaining loose coupling between components.
+Transformers never hold references to each other. They communicate through messages, queries and commands, within a
+router and across routers that called `global()`.
 
-## Communication Methods
+## Ways to Communicate
 
-### 1. Effects (Asynchronous Communication)
+| You want to | Write | Runs |
+| --- | --- | --- |
+| Send data to observers | `emit(data)` | Immediately |
+| Broadcast an effect | `publish(effect)` | In each handling transformer's mailbox |
+| Send an effect to one transformer | `publish(effect, to = Cart)` | In that transformer's mailbox |
+| Read another transformer's state | `Cart.state()` | Immediately, from the owner's current value |
+| Ask for a computed value | `Cart.summary()`, `Catalog.productById(id)` | In the caller's coroutine |
+| Trigger an operation elsewhere | `Cart.clear()` | In the owner's mailbox, in call order |
+| Wait for the next message | `awaitSignal<T>()` | Gives up the turn until a `T` arrives |
+
+## How the Shop Uses Them
+
+The shop's catalog, cart and checkout live in three routers that called `global()`:
+
+| From | To | How | Why |
+| --- | --- | --- | --- |
+| Catalog | Cart | `publish(CartEffect.AddItem(id))`, a broadcast effect crossing routers | Add a product to the cart |
+| Cart | Catalog | `Catalog.productById(id)`, a cached query in another router | Price the product |
+| Promotions | Cart | `publish(PromoEffect.Applied(promo), to = Cart)`, a targeted effect | Only the cart needs the outcome |
+| Checkout | Cart | `Cart.summary()` | Read the cart before checkout |
+| Checkout | Cart | `Cart.clear()` | Empty the cart after the order |
+| Checkout | Checkout | `awaitSignal<SubmitAddress>()` | Wait for the user's next step |
+
+```kotlin
+fun promotionTransformer() = transformer("promotions") {
+    on<CartSignal.ApplyPromo> { signal ->
+        val code = signal.code.trim().uppercase()
+        val percentOff = PROMO_CODES[code]
+        val outcome = if (percentOff == null) PromoEffect.Rejected(code, "unknown code")
+                      else PromoEffect.Applied(Promo(code, percentOff))
+        publish(outcome, to = Cart)
+    }
+}
+```
+
+The lab router does not call `global()`: publishing the same `CartEffect.AddItem` from it leaves the cart untouched,
+which the sample's Lab screen shows.
+
+## Classic API
+
+Classic transformers communicate with `send(data)`, `publish(effect)`, `send(effect, identity)`, `compute(contract)`, `getData(contract)` and `execute(contract)`. The builder's verbs and handles are built on these.
+
+### Communication Methods
+
+#### 1. Effects (Asynchronous Communication)
 
 Effects are the primary way for Transformers to communicate asynchronously.
 
-#### Publishing Effects
+##### Publishing Effects
 
 ```kotlin
 class SourceTransformer : Transformer() {
@@ -31,7 +76,7 @@ class TargetTransformer : Transformer() {
 }
 ```
 
-#### Targeted Effects
+##### Targeted Effects
 
 ```kotlin
 class SpecificTransformer : Transformer() {
@@ -49,11 +94,11 @@ class SpecificTransformer : Transformer() {
 }
 ```
 
-### 2. Computations (Synchronous Queries)
+#### 2. Computations (Synchronous Queries)
 
 Computations allow one Transformer to query data from another synchronously.
 
-#### Simple Computations
+##### Simple Computations
 
 ```kotlin
 class DataProviderTransformer : Transformer() {
@@ -104,7 +149,7 @@ class DataConsumerTransformer : Transformer() {
 }
 ```
 
-#### Computations with Arguments
+##### Computations with Arguments
 
 ```kotlin
 class CalculationTransformer : Transformer() {
@@ -156,7 +201,7 @@ class BusinessLogicTransformer : Transformer() {
 }
 ```
 
-### 3. Executions (Fire-and-Forget Operations)
+#### 3. Executions (Fire-and-Forget Operations)
 
 Executions are used for side effects that don't return values.
 
@@ -205,9 +250,9 @@ class UserInteractionTransformer : Transformer() {
 }
 ```
 
-## Complex Communication Patterns
+### Complex Communication Patterns
 
-### Chain of Responsibility
+#### Chain of Responsibility
 
 ```kotlin
 class ValidationChainTransformer : Transformer() {
@@ -244,7 +289,7 @@ class ValidationChainTransformer : Transformer() {
 }
 ```
 
-### Observer Pattern
+#### Observer Pattern
 
 ```kotlin
 class EventBroadcasterTransformer : Transformer() {
@@ -293,7 +338,7 @@ class EventListenerTransformer(private val listenerId: String) : Transformer() {
 }
 ```
 
-### State Machine Communication
+#### State Machine Communication
 
 ```kotlin
 class OrderStateMachineTransformer : Transformer() {
@@ -351,33 +396,9 @@ sealed class OrderState : Transmission.Data {
 }
 ```
 
-## Example from the Shop Sample
+### Advanced Communication Patterns
 
-The shop uses every communication style, across three globally registered routers:
-
-| From | To | How | Why |
-| --- | --- | --- | --- |
-| Catalog | Cart | `publish(CartEffect.AddItem(id))`, a broadcast effect crossing routers | Add a product to the cart |
-| Cart | Catalog | `compute(CatalogContracts.productById, id)`, a cached cross-router computation | Price the product |
-| Promotions | Cart | `send(PromoEffect.Applied(promo), CartContracts.identity)`, a targeted effect | Only the cart needs the outcome |
-| Checkout | Cart | `compute(CartContracts.summary)` | Read the cart before checkout |
-| Checkout | Cart | `execute(CartContracts.clear)` | Empty the cart after the order |
-| Checkout | Checkout | `pauseOn(...)` / `validate(...)` | Wait for the address and payment steps |
-
-```kotlin
-// CartTransformer: an effect from the catalog router, priced through the catalog's computation
-onEffect<CartEffect.AddItem> { effect ->
-    val product = compute(CatalogContracts.productById, effect.productId) ?: return@onEffect
-    state.update { cart -> /* add or increment the line */ cart }
-}
-```
-
-The lab router does not join the global router. Publishing the same `CartEffect.AddItem` from it leaves the cart
-untouched, which the sample's Lab screen demonstrates.
-
-## Advanced Communication Patterns
-
-### Request-Response Pattern
+#### Request-Response Pattern
 
 ```kotlin
 class ServiceTransformer : Transformer() {
@@ -421,7 +442,7 @@ class ClientTransformer(private val transformerId: String) : Transformer() {
 }
 ```
 
-### Pipeline Pattern
+#### Pipeline Pattern
 
 ```kotlin
 class PipelineStage1Transformer : Transformer() {
@@ -452,7 +473,7 @@ class PipelineStage3Transformer : Transformer() {
 }
 ```
 
-### Mediator Pattern
+#### Mediator Pattern
 
 ```kotlin
 class MediatorTransformer : Transformer() {
@@ -482,9 +503,9 @@ class MediatorTransformer : Transformer() {
 }
 ```
 
-## Error Handling in Communication
+### Error Handling in Communication
 
-### Safe Computation Calls
+#### Safe Computation Calls
 
 ```kotlin
 class SafeCommunicationTransformer : Transformer() {
@@ -502,7 +523,7 @@ class SafeCommunicationTransformer : Transformer() {
 }
 ```
 
-### Circuit Breaker Pattern
+#### Circuit Breaker Pattern
 
 ```kotlin
 class CircuitBreakerTransformer : Transformer() {
@@ -550,9 +571,9 @@ class CircuitBreakerTransformer : Transformer() {
 }
 ```
 
-## Best Practices
+### Best Practices
 
-### 1. Use Appropriate Communication Methods
+#### 1. Use Appropriate Communication Methods
 
 ```kotlin
 // Use Effects for asynchronous notifications
@@ -565,7 +586,7 @@ val userData = compute(UserTransformer.getCurrentUserContract)
 execute(AuditTransformer.logActionContract, action)
 ```
 
-### 2. Design Clear Interfaces
+#### 2. Design Clear Interfaces
 
 ```kotlin
 // Good - clear, specific contracts
@@ -581,7 +602,7 @@ val dataContract = Contract.computation<Any>()
 val processContract = Contract.computationWithArgs<Any, Any>()
 ```
 
-### 3. Handle Communication Failures
+#### 3. Handle Communication Failures
 
 ```kotlin
 override val handlers: Handlers = handlers {
@@ -597,7 +618,7 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-### 4. Maintain Loose Coupling
+#### 4. Maintain Loose Coupling
 
 ```kotlin
 // Good - communicates through contracts
@@ -607,7 +628,7 @@ val userData = compute(UserContracts.getCurrentUser)
 val userData = userTransformer.getCurrentUser() // Direct coupling
 ```
 
-### 5. Document Communication Flows
+#### 5. Document Communication Flows
 
 ```kotlin
 /**

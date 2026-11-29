@@ -1,8 +1,41 @@
 # Contracts
 
-**Contracts** define interfaces for inter-transformer communication, providing type-safe ways for Transformers to interact with each other through computations, executions, data holders, and checkpoints.
+A `Contracts` object lists what a feature offers to the rest of the app: its state, queries and commands. Each handle
+is a delegated property named after the object and the property, so errors and logs read `Cart.summary`.
 
-## Overview
+## Declaring Contracts
+
+```kotlin
+object Catalog : Contracts() {
+    val state by state<CatalogState>()
+    val productById by queryWith<String, Product?>(cached = true)
+}
+
+object Cart : Contracts() {
+    val state by state<CartState>()
+    val summary by query<CartState>()
+    val clear by command()
+}
+```
+
+| Declaration | Served with | Called with |
+| --- | --- | --- |
+| `state<T>()` | `state(handle, initial)` | `Cart.state()` in a handler; `router.state(handle, initial)` in UI code |
+| `query<R>(cached = false)` | `answer(query) { }` | `Cart.summary()` |
+| `queryWith<A, R>(cached = false)` | `answer(query) { args -> }` | `Catalog.productById(id)` |
+| `command()` | `handle(command) { }` | `Cart.clear()` |
+| `commandWith<A>()` | `handle(command) { args -> }` | `Orders.cancel(orderId)` |
+
+- `transformer(Cart) { }` builds the transformer that owns `Cart`; others target it with `publish(effect, to = Cart)`.
+- Queries and commands resolve in this router first, then in other routers that called `global()`.
+- A query nobody serves throws `ContractNotFoundException` naming the handle.
+- Each handle exposes its classic contract as `handle.contract`, for mixing with classic transformers.
+
+## Classic API
+
+Classic transformers create contracts with the `Contract` factories below. Checkpoint contracts are deprecated in favour of `awaitSignal`.
+
+### Overview
 
 Contracts enable Transformers to:
 - Query data from other Transformers (Computations)
@@ -10,7 +43,7 @@ Contracts enable Transformers to:
 - Access shared data holders (Data Holders)
 - Coordinate complex flows (Checkpoints)
 
-## Types of Contracts
+### Types of Contracts
 
 ```kotlin
 sealed interface Contract {
@@ -24,7 +57,7 @@ sealed interface Contract {
 }
 ```
 
-## Identity Contracts
+### Identity Contracts
 
 Identity contracts provide unique identifiers for Transformers:
 
@@ -43,7 +76,7 @@ companion object {
 class MyTransformer : Transformer(identity = transformerIdentity)
 ```
 
-## Data Holder Contracts
+### Data Holder Contracts
 
 Data holder contracts enable shared state management:
 
@@ -71,11 +104,11 @@ class ConsumerTransformer : Transformer() {
 }
 ```
 
-## Computation Contracts
+### Computation Contracts
 
 Computations allow Transformers to query data from other Transformers:
 
-### Simple Computations
+#### Simple Computations
 
 ```kotlin
 class DataProviderTransformer : Transformer() {
@@ -110,7 +143,7 @@ class ConsumerTransformer : Transformer() {
 }
 ```
 
-### Computations with Arguments
+#### Computations with Arguments
 
 ```kotlin
 class CalculatorTransformer : Transformer() {
@@ -152,7 +185,7 @@ class MathTransformer : Transformer() {
 }
 ```
 
-### Cached Computations
+#### Cached Computations
 
 ```kotlin
 class ExpensiveCalculationTransformer : Transformer() {
@@ -176,7 +209,7 @@ class ExpensiveCalculationTransformer : Transformer() {
 }
 ```
 
-## Execution Contracts
+### Execution Contracts
 
 Executions are fire-and-forget operations for side effects:
 
@@ -221,7 +254,7 @@ class BusinessLogicTransformer : Transformer() {
 }
 ```
 
-## Checkpoint Contracts (Experimental)
+### Checkpoint Contracts (Experimental)
 
 Checkpoints enable complex flow control and debugging:
 
@@ -250,37 +283,9 @@ class FlowControlTransformer : Transformer() {
 }
 ```
 
-## Example from the Shop Sample
+### Advanced Usage Patterns
 
-Each feature publishes what it offers to other transformers as contracts in one object. Debug names make errors such
-as `ContractNotFoundException` readable:
-
-```kotlin
-object CatalogContracts {
-    val identity = Contract.identity("catalog")
-    val state = Contract.dataHolder<CatalogState>("catalogState")
-    // Cached per product id: the cart resolves prices through it from another router.
-    val productById = Contract.computationWithArgs<String, Product?>(useCache = true, debugName = "productById")
-}
-
-object CartContracts {
-    val identity = Contract.identity("cart")
-    val state = Contract.dataHolder<CartState>("cartState")
-    val summary = Contract.computation<CartState>(debugName = "cartSummary")
-    val clear = Contract.execution("clearCart")
-}
-
-object CheckoutContracts {
-    val identity = Contract.identity("checkout")
-    val state = Contract.dataHolder<CheckoutState>("checkoutState")
-    val address = Contract.checkpointWithArgs<StepInput<Address>>("address")
-    val payment = Contract.checkpointWithArgs<StepInput<PaymentDetails>>("payment")
-}
-```
-
-## Advanced Usage Patterns
-
-### Factory Pattern for Contracts
+#### Factory Pattern for Contracts
 
 ```kotlin
 object ContractFactory {
@@ -301,7 +306,7 @@ class MyTransformer : Transformer() {
 }
 ```
 
-### Contract Groups
+#### Contract Groups
 
 ```kotlin
 object UserContracts {
@@ -344,7 +349,7 @@ class UserTransformer : Transformer() {
 }
 ```
 
-### Conditional Contract Registration
+#### Conditional Contract Registration
 
 ```kotlin
 class ConfigurableTransformer(private val config: TransformerConfig) : Transformer() {
@@ -377,9 +382,9 @@ class ConfigurableTransformer(private val config: TransformerConfig) : Transform
 }
 ```
 
-## Error Handling with Contracts
+### Error Handling with Contracts
 
-### Safe Computation Calls
+#### Safe Computation Calls
 
 ```kotlin
 class SafeConsumerTransformer : Transformer() {
@@ -396,7 +401,7 @@ class SafeConsumerTransformer : Transformer() {
 }
 ```
 
-### Nullable Return Types
+#### Nullable Return Types
 
 ```kotlin
 class OptionalDataTransformer : Transformer() {
@@ -427,7 +432,7 @@ class ConsumerTransformer : Transformer() {
 }
 ```
 
-## Testing with Contracts
+### Testing with Contracts
 
 Contracts make testing easier by enabling mocking:
 
@@ -449,9 +454,9 @@ fun `should handle data computation correctly`() = transmissionTest {
 }
 ```
 
-## Best Practices
+### Best Practices
 
-### 1. Organize Contracts by Domain
+#### 1. Organize Contracts by Domain
 
 ```kotlin
 // Good - domain-specific contract objects
@@ -473,7 +478,7 @@ object AllContracts {
 }
 ```
 
-### 2. Use Descriptive Contract Names
+#### 2. Use Descriptive Contract Names
 
 ```kotlin
 // Good - clear purpose
@@ -487,7 +492,7 @@ val checkStuff = Contract.computationWithArgs<Any, Boolean>()
 val doThing = Contract.execution()
 ```
 
-### 3. Group Related Contracts
+#### 3. Group Related Contracts
 
 ```kotlin
 class AuthTransformer : Transformer() {
@@ -507,7 +512,7 @@ class AuthTransformer : Transformer() {
 }
 ```
 
-### 4. Use Type-Safe Arguments
+#### 4. Use Type-Safe Arguments
 
 ```kotlin
 // Good - specific types
@@ -518,7 +523,7 @@ val searchContract = Contract.computationWithArgs<SearchParams, SearchResult>()
 val searchContract = Contract.computationWithArgs<Map<String, Any>, Any>()
 ```
 
-### 5. Consider Caching for Expensive Operations
+#### 5. Consider Caching for Expensive Operations
 
 ```kotlin
 // For expensive computations

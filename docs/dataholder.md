@@ -98,53 +98,38 @@ val holder = dataHolder(
 )
 ```
 
-## Examples from Samples
+## Example from the Shop Sample
 
-### Counter Sample
+The cart keeps its whole state in one data holder. Every `update` publishes the new `CartState`, and other routers
+read it through the holder's contract (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/cart/CartTransformer.kt`):
 
 ```kotlin
-// Simple data holding for counter state
-data class CounterData(val id: String) : Transmission.Data
+class CartTransformer(
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : Transformer(identity = CartContracts.identity, dispatcher = dispatcher) {
 
-class Worker(val id: String) : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<CounterSignal.Lookup> {
-            // Direct data sending without holder
-            send(CounterData("Transformer $id updated data to ${compute(lookUpAndReturn, id)}"))
+    private val state = dataHolder(CartState(), CartContracts.state)
+
+    init {
+        configure {
+            onSignal<CartSignal.ChangeQuantity> { signal ->
+                state.update { cart ->
+                    cart.copy(
+                        lines = cart.lines
+                            .map { if (it.product.id == signal.productId) it.copy(quantity = it.quantity + signal.delta) else it }
+                            .filter { it.quantity > 0 }
+                    )
+                }
+            }
+            computation(CartContracts.summary) { state.getValue() }
+            execution(CartContracts.clear) { state.update { CartState() } }
         }
     }
 }
 ```
 
-### Components Sample - Input State
-
-```kotlin
-class InputTransformer(
-    private val defaultDispatcher: CoroutineDispatcher
-) : Transformer(dispatcher = defaultDispatcher) {
-
-    // DataHolder for input UI state
-    private val holder = dataHolder(InputUiState(), holderContract)
-
-    override val handlers: Handlers = handlers {
-        onSignal<InputSignal.InputUpdate> { signal ->
-            // Update the holder state
-            holder.update { it.copy(writtenText = signal.value) }
-            
-            // State is automatically published as InputUiState data
-        }
-        
-        onEffect<ColorPickerEffect.BackgroundColorUpdate> { effect ->
-            // Update background color
-            holder.update { it.copy(backgroundColor = effect.color) }
-        }
-    }
-
-    companion object {
-        val holderContract = Contract.dataHolder<InputUiState>()
-    }
-}
-```
+Handlers of one transformer never run at the same time, so a plain `var` next to a data holder is safe too. The
+catalog keeps the loaded products in `private var allProducts` and only publishes the filtered view.
 
 ## Thread Safety
 

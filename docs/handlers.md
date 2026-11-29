@@ -177,55 +177,38 @@ onSignal<UserActionSignal> { signal ->
 
 ## Complete Examples
 
-### Counter Sample Handler
+### Shop Sample: Effect and Signal Handlers
 
 ```kotlin
-class Worker(val id: String) : Transformer() {
-    
-    override val handlers: Handlers = handlers {
-        onSignal<CounterSignal.Lookup> {
-            // Compute value from another transformer and send data
-            send(CounterData("Transformer $id updated data to ${compute(lookUpAndReturn, id)}"))
-        }
+configure {
+    onEffect<CartEffect.AddItem> { effect ->
+        val product = compute(CatalogContracts.productById, effect.productId) ?: return@onEffect
+        state.update { cart -> /* add or increment the line */ cart }
+    }
+    onEffect<PromoEffect.Applied> { effect ->
+        state.update { it.copy(promo = effect.promo, promoError = null) }
+    }
+    onSignal<CartSignal.RemovePromo> {
+        state.update { it.copy(promo = null, promoError = null) }
     }
 }
 ```
 
-### Input Transformer from Components Sample
+### Shop Sample: Handlers that Release a Waiting Handler
+
+The checkout's submit handlers validate checkpoints that the same transformer's `Start` handler is waiting on. This
+works because a waiting handler gives up its turn:
 
 ```kotlin
-class InputTransformer(
-    private val defaultDispatcher: CoroutineDispatcher
-) : Transformer(dispatcher = defaultDispatcher) {
+onSignal<CheckoutSignal.SubmitAddress> { signal ->
+    validate(CheckoutContracts.address, StepInput.Submitted(signal.address))
+}
 
-    private val holder = dataHolder(InputUiState(), holderContract)
-
-    @OptIn(ExperimentalTransmissionApi::class)
-    override val handlers: Handlers = handlers {
-        onSignal<InputSignal.InputUpdate> { signal ->
-            // Update local state
-            holder.update { it.copy(writtenText = signal.value) }
-            
-            // Checkpoint-based communication (experimental)
-            val color = pauseOn(colorCheckpoint)
-            
-            // Send effect to specific transformer
-            send(
-                effect = ColorPickerEffect.SelectedColorUpdate(color),
-                identity = multiOutputTransformerIdentity
-            )
-            
-            // Publish effect to all listeners
-            publish(effect = InputEffect.InputUpdate(signal.value))
-        }
-        
-        onEffect<ColorPickerEffect.BackgroundColorUpdate> { effect ->
-            // Validate checkpoint
-            validate(colorCheckpoint, effect.color)
-            
-            // Update state based on effect
-            holder.update { it.copy(backgroundColor = effect.color) }
-        }
+onSignal<CheckoutSignal.Cancel> {
+    when (state.getValue().step) {
+        CheckoutStep.Address -> validate(CheckoutContracts.address, StepInput.Cancelled)
+        CheckoutStep.Payment -> validate(CheckoutContracts.payment, StepInput.Cancelled)
+        else -> Unit
     }
 }
 ```

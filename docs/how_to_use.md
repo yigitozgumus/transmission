@@ -5,7 +5,7 @@ This guide shows the current public API for a small Transmission setup.
 ## 1. Define Transmissions
 
 ```kotlin
-import com.trendyol.transmission.Transmission
+import com.yigitozgumus.transmission.Transmission
 
 object IncrementCounterSignal : Transmission.Signal
 data class UpdateTextSignal(val text: String) : Transmission.Signal
@@ -22,9 +22,9 @@ data class TextData(val text: String) : Transmission.Data
 `configure { ... }` is the recommended composition API for new examples. Subclass overrides such as `override val handlers = handlers { ... }` still work, but they are deprecated in favor of colocating configuration in one block.
 
 ```kotlin
-import com.trendyol.transmission.transformer.Transformer
-import com.trendyol.transmission.transformer.configure
-import com.trendyol.transmission.transformer.request.Contract
+import com.yigitozgumus.transmission.transformer.Transformer
+import com.yigitozgumus.transmission.transformer.configure
+import com.yigitozgumus.transmission.transformer.request.Contract
 
 class CounterTransformer : Transformer() {
     private var count = 0
@@ -95,7 +95,7 @@ val loggingTransformer = transformer {
 ## 3. Set Up `TransmissionRouter`
 
 ```kotlin
-import com.trendyol.transmission.router.builder.TransmissionRouter
+import com.yigitozgumus.transmission.router.builder.TransmissionRouter
 
 val router = TransmissionRouter {
     addTransformerSet(

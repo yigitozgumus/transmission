@@ -1,5 +1,5 @@
 <idea-plugin>
-    <id>com.trendyol.transmission.visualizer</id>
+    <id>com.yigitozgumus.transmission.visualizer</id>
     <name>Transmission Visualizer</name>
     <version>1.0.0</version>
     <vendor>Trendyol</vendor>
@@ -17,13 +17,13 @@
     <extensions defaultExtensionNs="com.intellij">
         <codeInsight.lineMarkerProvider
             language="kotlin"
-            implementationClass="com.trendyol.transmission.visualizer.marker.TransmissionLineMarkerProvider"/>
+            implementationClass="com.yigitozgumus.transmission.visualizer.marker.TransmissionLineMarkerProvider"/>
         <toolWindow id="Transmission Visualizer"
                     secondary="true"
                     anchor="right"
                     icon="AllIcons.Nodes.Plugin"
                     doNotActivateOnStart="true"
-                    factoryClass="com.trendyol.transmission.visualizer.toolwindow.TransmissionFlowToolWindowFactory"/>
+                    factoryClass="com.yigitozgumus.transmission.visualizer.toolwindow.TransmissionFlowToolWindowFactory"/>
     </extensions>
 
     <extensions defaultExtensionNs="org.jetbrains.kotlin">

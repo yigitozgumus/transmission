@@ -30,7 +30,7 @@ val router = TransmissionRouter {
 
 ## Creation API
 
-Create routers with the builder function from `com.trendyol.transmission.router.builder.TransmissionRouter`:
+Create routers with the builder function from `com.yigitozgumus.transmission.router.builder.TransmissionRouter`:
 
 ```kotlin
 fun TransmissionRouter(
@@ -46,7 +46,7 @@ Important builder options:
 - `addDispatcher(dispatcher)`: set the router coroutine dispatcher.
 - `setCapacity(capacity)`: set internal channel capacity.
 - `overrideInitialization()`: disable automatic initialization; call `initialize(loader)` later.
-- `registerToGlobalRouter(enabled)`: opt in/out of process-wide router registration. Enabled by default.
+- `registerToGlobalRouter(enabled)`: opt in/out of process-wide router registration. Disabled by default.
 - `validateGlobalContracts(enabled)`: fail initialization when another globally registered router exposes duplicate data/computation/execution contracts. Disabled by default.
 
 ## Builder Configuration
@@ -70,12 +70,15 @@ val router = TransmissionRouter {
 
 ### Setting Capacity
 
-Capacity affects the buffer size of internal streams:
+Capacity sets how many data and effect items the router keeps for observers (`streamData`, `streamEffect`)
+that have not subscribed yet or are falling behind. When the buffer is full the oldest items are dropped, so a slow
+or missing observer never stalls a transformer. Use `Capacity.Unlimited` to never drop. Transformers themselves
+always receive every signal and effect: their mailboxes are not bounded by capacity.
 
 ```kotlin
 val router = TransmissionRouter {
     addTransformerSet(transformers)
-    setCapacity(Capacity.Custom(256)) // Higher capacity = better performance under load
+    setCapacity(Capacity.Custom(256)) // keep up to 256 items for slow observers
 }
 
 // Available capacity options
@@ -190,80 +193,58 @@ val queryHelper: QueryHandler = router.queryHelper
 
 ## Complete Examples
 
-### Counter App from Sample
+### Shop App from Sample
+
+The shop runs four routers, one per screen ViewModel. Catalog, cart and checkout join the global router so they can
+exchange effects and queries; the lab router stays isolated. A small base class owns a named router and reports what
+flows through it to the in-app inspector (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/inspector/InspectedRouterViewModel.kt`):
 
 ```kotlin
-// From samples/counter
-class CounterModule {
-    fun provideTransmissionRouter(): TransmissionRouter {
-        return TransmissionRouter {
-            addTransformerSet(setOf(
-                Worker("1"),
-                Worker("2"),
-                Worker("3")
-            ))
-        }
-    }
+abstract class InspectedRouterViewModel(
+    private val routerName: String,
+    transformers: Set<Transformer>,
+    global: Boolean,
+) : RouterViewModel(
+    transformerSet = transformers,
+    config = RouterViewModelConfig(
+        identity = Contract.identity(routerName),
+        registerToGlobalRouter = global,
+    ),
+) {
+    override fun onProcessSignal(signal: Transmission.Signal) = log(EntryKind.Signal, signal)
+    override fun onEffect(effect: Transmission.Effect) = log(EntryKind.Effect, effect)
+    override fun onData(data: Transmission.Data) = log(EntryKind.Data, data)
+    // ...
 }
 
-// Usage in UI
-class CounterViewModel(private val router: TransmissionRouter) {
-    
-    val counterData = router.streamData<CounterData>()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = CounterData("Initial")
-        )
-    
-    fun lookup() {
-        router.process(CounterSignal.Lookup)
-    }
+class CartViewModel(
+    cartTransformer: CartTransformer,
+    promotionTransformer: PromotionTransformer,
+) : InspectedRouterViewModel("cart-router", setOf(cartTransformer, promotionTransformer), global = true) {
+
+    // Follows the cart's data holder; starts from its current value even if published before this line ran.
+    val state: StateFlow<CartState> = streamDataAsState(CartContracts.state, CartState())
+
+    fun applyPromo(code: String) = processSignal(CartSignal.ApplyPromo(code))
 }
 ```
 
-### Components App from Sample
+### Wiring with Koin
+
+Transformers are factories, so every ViewModel's router owns its own instances (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/di/ShopModule.kt`):
 
 ```kotlin
-// From samples/components  
-class ComponentsModule {
-    fun provideTransmissionRouter(): TransmissionRouter {
-        return TransmissionRouter {
-            addTransformerSet(setOf(
-                InputTransformer(defaultDispatcher),
-                ColorPickerTransformer(defaultDispatcher),
-                OutputTransformer(defaultDispatcher),
-                MultiOutputTransformer()
-            ))
-            addDispatcher(defaultDispatcher)
-        }
-    }
+val transformerModule = module {
+    factory { CatalogTransformer(get()) }
+    factory { CartTransformer() }
+    factory { PromotionTransformer() }
+    factory { CheckoutTransformer(get()) }
 }
 
-// Usage with multiple data types
-class ComponentViewModel(private val router: TransmissionRouter) {
-    
-    val uiState = combine(
-        router.streamData<InputUiState>(),
-        router.streamData<OutputCalculationResult>()
-    ) { inputState, outputResult ->
-        SampleScreenUiState(
-            inputState = inputState,
-            outputResult = outputResult
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SampleScreenUiState()
-    )
-    
-    fun updateInput(value: String) {
-        router.process(InputSignal.InputUpdate(value))
-    }
-    
-    fun selectColor(color: Color) {
-        router.process(ColorPickerSignal.ColorSelected(color))
-    }
+val viewModelModule = module {
+    viewModel { CatalogViewModel(get()) }
+    viewModel { CartViewModel(get(), get()) }
+    viewModel { CheckoutViewModel(get()) }
 }
 ```
 
@@ -297,7 +278,7 @@ val router = TransmissionRouter {
 
 ### Multiple Routers and Global Routing
 
-Routers register with the process-wide global router by default. This allows:
+Routers are isolated by default. Routers that opt in with `registerToGlobalRouter()` join the process-wide global router, which allows:
 
 - broadcast effects from one router to be received by other registered routers;
 - targeted effects to cross routers when the target transformer identity exists in another router;
@@ -306,27 +287,23 @@ Routers register with the process-wide global router by default. This allows:
 ```kotlin
 val authRouter = TransmissionRouter(Contract.identity("auth-router")) {
     addTransformerSet(authTransformers)
+    registerToGlobalRouter()
 }
 
 val dataRouter = TransmissionRouter(Contract.identity("data-router")) {
     addTransformerSet(dataTransformers)
+    registerToGlobalRouter()
 }
 ```
 
-Disable global registration for isolated routers:
-
-```kotlin
-val localRouter = TransmissionRouter {
-    addTransformerSet(localTransformers)
-    registerToGlobalRouter(false)
-}
-```
+Only routers that opt in see each other. A transformer in one registered router can query contracts owned by another; the result is routed back to the asking router.
 
 Enable duplicate-contract validation when global query ownership must be deterministic:
 
 ```kotlin
 val router = TransmissionRouter {
     addTransformerSet(featureTransformers)
+    registerToGlobalRouter()
     validateGlobalContracts()
 }
 ```
@@ -560,7 +537,8 @@ class FeatureViewModel : RouterViewModel(
 data class RouterViewModelConfig(
     val capacity: Capacity = Capacity.Default,           // Buffer capacity
     val dispatcher: CoroutineDispatcher = Dispatchers.Default, // Coroutine dispatcher
-    val identity: Contract.Identity = Contract.identity()       // Router identity
+    val identity: Contract.Identity = Contract.identity(),      // Router identity
+    val registerToGlobalRouter: Boolean = false,                // Join the global router
 )
 ```
 
@@ -582,17 +560,24 @@ class MyViewModel : RouterViewModel(transformers, config) {
 
 ### StateFlow Creation
 
+State helpers share in `viewModelScope` and start eagerly, so data published while the UI is not collecting is not
+missed. Prefer the contract-based variant for data holders: it follows one holder and starts from its current value.
+
 ```kotlin
 class ShoppingViewModel : RouterViewModel(shoppingTransformers) {
-    // Automatic StateFlow conversion
-    val cartState = streamDataAsState<CartData>(CartData.Empty)
+    // Follows one data holder; starts from its current value
+    val cartState = streamDataAsState(CartContracts.state, CartData.Empty)
+
+    // Latest data of a type, from any transformer
     val productsState = streamDataAsState<ProductListData>(ProductListData.Loading)
-    val checkoutState = streamDataAsState<CheckoutData>(CheckoutData.Idle)
-    
+
+    // Nullable: empty until the first result is published
+    val lastReceipt = streamDataAsState<ReceiptData?>(null)
+
     // Custom sharing behavior
     val userPreferences = streamDataAsState<UserPreferencesData>(
         initialValue = UserPreferencesData.Default,
-        started = SharingStarted.Eagerly
+        started = SharingStarted.WhileSubscribed(5_000)
     )
 }
 ```
@@ -726,6 +711,7 @@ class MyViewModel : RouterViewModel(
     transformers = myTransformers,
     config = defaultRouterConfig()
 )
+```
 
 ## Comparison: Direct Router vs RouterViewModel
 

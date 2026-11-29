@@ -39,23 +39,21 @@ sealed interface CounterSignal : Transmission.Signal {
 }
 ```
 
-### From Counter Sample
+### From the Shop Sample
 
 ```kotlin
-sealed interface CounterSignal : Transmission.Signal {
-    data object Lookup : CounterSignal
-}
-```
-
-### From Components Sample
-
-```kotlin
-sealed interface InputSignal : Transmission.Signal {
-    data class InputUpdate(val value: String) : InputSignal
+sealed interface CatalogSignal : Transmission.Signal {
+    data object Load : CatalogSignal
+    data class Search(val query: String) : CatalogSignal
+    data class SelectCategory(val category: Category?) : CatalogSignal
+    data class AddToCart(val productId: String) : CatalogSignal
 }
 
-sealed interface ColorPickerSignal : Transmission.Signal {
-    data class ColorSelected(val color: Color) : ColorPickerSignal
+sealed interface CheckoutSignal : Transmission.Signal {
+    data object Start : CheckoutSignal
+    data class SubmitAddress(val address: Address) : CheckoutSignal
+    data class SubmitPayment(val payment: PaymentDetails) : CheckoutSignal
+    data object Cancel : CheckoutSignal
 }
 ```
 
@@ -85,16 +83,20 @@ sealed interface NetworkEffect : Transmission.Effect {
 }
 ```
 
-### From Components Sample
+### From the Shop Sample
+
+Effects carry events between transformers, including ones in other routers:
 
 ```kotlin
-sealed interface InputEffect : Transmission.Effect {
-    data class InputUpdate(val value: String) : InputEffect
+/** Published by the catalog router; the cart router receives it through the global router. */
+sealed interface CartEffect : Transmission.Effect {
+    data class AddItem(val productId: String) : CartEffect
 }
 
-sealed interface ColorPickerEffect : Transmission.Effect {
-    data class SelectedColorUpdate(val color: Color) : ColorPickerEffect
-    data class BackgroundColorUpdate(val color: Color) : ColorPickerEffect
+/** Sent by the promotions transformer to the cart only, as targeted effects. */
+sealed interface PromoEffect : Transmission.Effect {
+    data class Applied(val promo: Promo) : PromoEffect
+    data class Rejected(val code: String, val reason: String) : PromoEffect
 }
 ```
 
@@ -121,19 +123,21 @@ data class CounterData(val count: Int, val isLoading: Boolean) : Transmission.Da
 data class ItemListData(val items: List<Item>) : Transmission.Data
 ```
 
-### From Counter Sample
+### From the Shop Sample
+
+Data is usually one immutable state per screen, with derived values as properties:
 
 ```kotlin
-data class CounterData(val id: String) : Transmission.Data
-```
-
-### From Components Sample
-
-```kotlin
-data class InputUiState(
-    val writtenText: String = "",
-    val backgroundColor: Color = Color.White
-) : Transmission.Data
+data class CartState(
+    val lines: List<CartLine> = emptyList(),
+    val promo: Promo? = null,
+    val promoError: String? = null,
+) : Transmission.Data {
+    val itemCount: Int get() = lines.sumOf { it.quantity }
+    val subtotalCents: Long get() = lines.sumOf { it.totalCents }
+    val discountCents: Long get() = promo?.let { subtotalCents * it.percentOff / 100 } ?: 0
+    val totalCents: Long get() = subtotalCents - discountCents
+}
 ```
 
 ## Flow Relationships

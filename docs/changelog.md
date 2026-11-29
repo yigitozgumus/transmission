@@ -5,7 +5,12 @@ All notable changes to the Transmission library will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0-beta01] - 2026-11-29
+
+### Migration
+- **Breaking:** the Maven group is now `com.yigitozgumus` (was `com.trendyol`): use `com.yigitozgumus:transmission`, `com.yigitozgumus:transmission-viewmodel` and `com.yigitozgumus:transmission-test`.
+- **Breaking:** packages moved from `com.trendyol.transmission`, `com.trendyol.transmissionviewmodel` and `com.trendyol.transmissiontest` to `com.yigitozgumus.transmission`, `com.yigitozgumus.transmissionviewmodel` and `com.yigitozgumus.transmissiontest`. Replacing `com.trendyol.` with `com.yigitozgumus.` in imports is enough.
+- See the breaking changes below: global routing is opt-in, computations propagate failures, handlers freeze at bind, observer streams drop beyond capacity, and `RouterViewModel` state starts eagerly.
 
 ### Added
 - `Transformer.configure { ... }` for class-friendly transformer composition.
@@ -13,8 +18,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Router global registration controls with `registerToGlobalRouter(...)` and duplicate global contract validation with `validateGlobalContracts(...)`.
 - Cross-router effect and query routing through the global router registry.
 - Comprehensive documentation with practical examples.
+- Opt-in JVM benchmarks: `./gradlew :transmission:jvmTest -Pbenchmark`.
+- `RouterViewModel.streamDataAsState(contract, initialValue)`: state that follows one data holder.
+- `RouterViewModelConfig.registerToGlobalRouter`, so ViewModel-owned routers can join the global router.
+- Shop sample (`samples/shop`, Android, desktop and iOS), replacing the counter and components samples. It covers data holders, cross-router effects and queries, targeted effects, checkpoints, error isolation and router isolation, with a live inspector.
+- `ContractNotFoundException`, thrown to the caller when a queried data holder or computation exists in no router.
 
 ### Changed
+- **Breaking:** routers no longer register with the global router by default. Call `registerToGlobalRouter()` on every router that should exchange effects or queries.
+- **Breaking:** a computation that throws now fails the caller's `compute(...)` with the same exception instead of returning `null`. The owner's `onError` is still called.
+- **Breaking:** handlers can no longer be changed after a transformer is bound to a router; doing so throws `IllegalStateException` instead of being silently ignored.
+- `configure { onSignal<T> { } }` and `onEffect<T>` now stack when called more than once for the same type, as documented, instead of replacing the earlier handler.
+- Each transformer now processes signals, effects and executions through one mailbox, one at a time and in arrival order. Previously signal and effect handlers of the same transformer ran in parallel, and executions ran outside the transformer.
+- `send(data)`, `publish(effect)` and `execute(...)` no longer suspend. Effects go straight into the target transformers' mailboxes.
+- **Breaking:** observer streams (`streamData`, `streamEffect`) no longer apply backpressure to transformers. Up to `Capacity` items are kept for observers that have not subscribed yet or are behind; beyond that the oldest are dropped. Use `Capacity.Unlimited` to never drop.
+- Queries are answered directly instead of through router channels: `getData` reads the owner's storage, computations run in the caller's coroutine, and executions go to the owner's mailbox. Owners are found through an index built at initialization. Cancelling a caller now cancels its computation.
+- `RouterViewModel.streamDataAsState` now starts eagerly by default (was `WhileSubscribed()`), so state published while the UI is not collecting is kept, and it accepts nullable types.
+- `process`, `send` and `tryProcess` share one ordered, unbounded router inbox: calls are routed in caller order, and transmissions sent before initialization completes are delivered once the router is ready. `tryProcess` is now all-or-nothing and returns `false` only after `clear()`.
+
+### Fixed
+- `TransmissionRouter.streamDataAsState(contract, ...)` starts from the holder's current value, so a value published before the state was created is no longer missed.
+- `transmission-test`: tests using a `StandardTestDispatcher` (the default) no longer lose the data and effects of the transmission under test, and multi-step checkpoint flows no longer hang the harness.
+- `transmission-test`: each `checkpointWithArgs` mock now validates only its own checkpoint.
+- A transformer that published many effects to itself deadlocked the router.
+- A transformer stopped processing once about 128 data items were sent with no observer collecting them.
+- A data holder's initial value could be published after its first update.
+- A handler waiting on a checkpoint could never be released by its own transformer's later signals.
+- Signal throughput improved from about 2–3.6M to 3.3–7.7M messages/s, and effects from about 0.9M to 1.4M/s (JVM, real dispatcher).
+- `compute()` round trip dropped from 22–54 µs to under 0.5 µs and no longer grows with the number of transformers.
+- A handler exception no longer stops the transformer from processing later signals and effects; it is reported through `onError`.
+- Several handlers waiting on the same checkpoint are now released one per validation, in arrival order, instead of all but the latest waiting forever.
+- A transformer querying a contract owned by another global router no longer hangs.
 - Updated examples to use current `configure { ... }`, `TransmissionRouter { ... }`, `Capacity.Custom(...)`, and targeted `send(effect, identity)` APIs.
 - Removed obsolete examples that referenced non-existent builder, generic transformer, and capacity enum APIs.
 - Updated setup documentation to reflect Maven Central publication from version 1.6.0+.

@@ -29,6 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
@@ -112,6 +113,8 @@ open class Transformer(
     private var effectSink: ((TransmissionEnvelope<Transmission.Effect>) -> Unit)? = null
 
     internal val dataHolders = mutableListOf<PublishesInitialValue>()
+
+    private val cleared = MutableStateFlow(false)
 
     private var checkpointProvider: () -> CheckpointTracker? = { null }
     private var queryManagerProvider: () -> QueryManager? = { null }
@@ -486,6 +489,8 @@ open class Transformer(
      * @see onCleared for custom cleanup logic
      */
     fun clear() {
+        // Idempotent: a transformer may be cleared by its router and by the scope that created the router.
+        if (!cleared.compareAndSet(expect = false, update = true)) return
         onCleared()
         mailbox.close()
         resumes.close()

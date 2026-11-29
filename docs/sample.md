@@ -41,19 +41,50 @@ Things to try:
 
 ## How it's built
 
-Each screen's ViewModel owns one named router. Catalog, cart and checkout join the global router; the lab doesn't.
+Each feature declares its state, queries and commands in a `Contracts` object and builds its transformer with
+`transformer { }`:
 
 ```kotlin
-class CartViewModel(
-    cartTransformer: CartTransformer,
-    promotionTransformer: PromotionTransformer,
-) : InspectedRouterViewModel("cart-router", setOf(cartTransformer, promotionTransformer), global = true) {
+object Cart : Contracts() {
+    val state by state<CartState>()
+    val summary by query<CartState>()
+    val clear by command()
+}
 
-    val state: StateFlow<CartState> = streamDataAsState(CartContracts.state, CartState())
+fun cartTransformer() = transformer(Cart) {
+    val cart = state(Cart.state, CartState())
 
-    fun applyPromo(code: String) = processSignal(CartSignal.ApplyPromo(code))
+    on<CartEffect.AddItem> { effect ->
+        val product = Catalog.productById(effect.productId) ?: return@on   // a query to the catalog router
+        cart.update { it.add(product) }
+    }
+    on<PromoEffect.Applied> { effect -> cart.update { it.copy(promo = effect.promo) } }
+
+    answer(Cart.summary) { cart.value }
+    handle(Cart.clear) { cart.value = CartState() }
 }
 ```
 
-See [Transformer](transformer.md#complete-example-from-the-shop-sample) for the checkout handler and
-[Testing](testing.md) for how the sample is tested.
+Each screen's ViewModel is a plain `ViewModel` that owns a router tied to `viewModelScope`:
+
+```kotlin
+class CartViewModel(cart: Transformer, promotions: Transformer) : ViewModel() {
+    private val router = viewModelScope.router("cart-router", cart, promotions) { global() }
+
+    val state = router.state(Cart.state, CartState())
+    fun applyPromo(code: String) = router.process(CartSignal.ApplyPromo(code))
+}
+```
+
+The checkout waits for each step with `awaitSignal`:
+
+```kotlin
+on<CheckoutSignal.Start> {
+    val cart = Cart.summary()
+    val address = awaitSignal<CheckoutSignal.SubmitAddress>(cancelOn = CheckoutSignal.Cancel::class)
+        ?.address ?: return@on cancelled()
+    // payment in a retry loop, then Cart.clear() and publish(OrderPlaced(...))
+}
+```
+
+See [Testing](testing.md) for how the sample is tested.

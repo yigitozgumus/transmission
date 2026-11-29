@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `transformer(name) { }` / `transformer(contracts) { }` builder: `state(handle, initial)` returns a `StateFlow` that publishes on change, `on<T>` handles signals and effects, `answer` / `handle` serve queries and commands, and handlers call handles directly (`Catalog.productById(id)`, `Cart.clear()`). It builds a regular `Transformer`, so it works with every router API and mixes with the classic API through each handle's `contract`.
 - `Transmission.Message`, a sealed parent of `Signal` and `Effect`; exhaustive `when` over `Transmission` is unaffected.
 - `awaitSignal<T>()` in builder handlers: suspends until the next `T` reaches the transformer and returns it, giving up the turn while waiting; variants with `cancelOn` and `timeout` return `null` on cancel or timeout. Types a handler waits for are declared with `accepts<T>()`. Replaces checkpoints for multi-step flows: no contracts, no `validate` handlers.
+- `CoroutineScope.router(name, transformers…) { global() }`: a router cleared when its scope ends, so ViewModels need no `RouterViewModel` subclass; `router.state(handle, initial)` and `router.stream(handle)` read a feature's state; `RouterViewModel.streamDataAsState(handle, initial)` for subclasses.
 
 ### Changed
 - Built with Kotlin 2.4.21, Android Gradle Plugin 9.5.3, Gradle 9.9.3, Compose Multiplatform 1.12.2, kotlinx.coroutines 1.11.0, Dokka 2.3.0 and KSP 2.3.14.
@@ -54,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `process`, `send` and `tryProcess` share one ordered, unbounded router inbox: calls are routed in caller order, and transmissions sent before initialization completes are delivered once the router is ready. `tryProcess` is now all-or-nothing and returns `false` only after `clear()`.
 
 ### Fixed
+- `Transformer.clear()` is idempotent, so `onCleared` runs once even when a transformer is cleared by both its router and the scope that created it. A router created with `scope.router(...)` clears its transformers even when the scope ends before the router finishes initializing.
 - `TransmissionRouter.streamDataAsState(contract, ...)` starts from the holder's current value, so a value published before the state was created is no longer missed.
 - `transmission-test`: tests using a `StandardTestDispatcher` (the default) no longer lose the data and effects of the transmission under test, and multi-step checkpoint flows no longer hang the harness.
 - `transmission-test`: each `checkpointWithArgs` mock now validates only its own checkpoint.

@@ -1,21 +1,19 @@
 package com.yigitozgumus.transmission.shop.catalog
 
 import com.yigitozgumus.transmission.shop.data.Category
+import com.yigitozgumus.transmission.shop.inspector.InspectedViewModel
+import com.yigitozgumus.transmission.state
 import com.yigitozgumus.transmission.transformer.Transformer
-import com.yigitozgumus.transmission.shop.inspector.InspectedRouterViewModel
-import kotlinx.coroutines.flow.StateFlow
 
-class CatalogViewModel(
-    catalogTransformer: Transformer,
-) : InspectedRouterViewModel("catalog-router", setOf(catalogTransformer), global = true) {
+class CatalogViewModel(catalog: Transformer) : InspectedViewModel("catalog-router", global = true, catalog) {
 
-    val state: StateFlow<CatalogState> = streamDataAsState(Catalog.state.contract, CatalogState())
+    val state = router.state(Catalog.state, CatalogState())
 
     init {
-        processSignal(CatalogSignal.Load)
+        send(CatalogSignal.Load)
     }
 
-    fun search(query: String) = processSignal(CatalogSignal.Search(query))
-    fun selectCategory(category: Category?) = processSignal(CatalogSignal.SelectCategory(category))
-    fun addToCart(productId: String) = processSignal(CatalogSignal.AddToCart(productId))
+    fun search(query: String) = send(CatalogSignal.Search(query))
+    fun selectCategory(category: Category?) = send(CatalogSignal.SelectCategory(category))
+    fun addToCart(productId: String) = send(CatalogSignal.AddToCart(productId))
 }

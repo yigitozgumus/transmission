@@ -3,6 +3,7 @@ package com.yigitozgumus.transmission.shop
 import com.yigitozgumus.transmission.shop.cart.Cart
 import com.yigitozgumus.transmission.shop.cart.CartLine
 import com.yigitozgumus.transmission.shop.cart.CartState
+import com.yigitozgumus.transmission.shop.checkout.Checkout
 import com.yigitozgumus.transmission.shop.checkout.CheckoutEffect
 import com.yigitozgumus.transmission.shop.checkout.CheckoutSignal
 import com.yigitozgumus.transmission.shop.checkout.CheckoutState
@@ -18,6 +19,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/** Tests read as the user's actions in order: send what they do, then check what checkout produced. */
 class CheckoutTransformerTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -29,60 +31,54 @@ class CheckoutTransformerTest {
     private fun sut() = checkoutTransformer(FakePaymentGateway(), dispatcher)
 
     @Test
-    fun `address then payment places the order`() {
-        sut().test(dispatcher)
-            .computation(Cart.summary.contract) { cart }
-            .withInitialProcessing(CheckoutSignal.Start, CheckoutSignal.SubmitAddress(address))
-            .testSignal(CheckoutSignal.SubmitPayment(goodCard)) {
-                val state = lastData<CheckoutState>()!!
-                assertEquals(CheckoutStep.Confirmed("TS-1001"), state.step)
-                assertEquals(address, state.address)
-                assertEquals(CheckoutEffect.OrderPlaced("TS-1001", 3600), lastEffect())
-            }
+    fun `address then payment places the order and empties the cart`() = sut().test(dispatcher) {
+        fake(Cart.summary) { cart }
+        val clearCart = fake(Cart.clear)
+
+        send(CheckoutSignal.Start)
+        send(CheckoutSignal.SubmitAddress(address))
+        send(CheckoutSignal.SubmitPayment(goodCard))
+
+        val state = awaitState(Checkout.state)
+        assertEquals(CheckoutStep.Confirmed("TS-1001"), state.step)
+        assertEquals(address, state.address)
+        assertEquals(CheckoutEffect.OrderPlaced("TS-1001", 3600), awaitEffect<CheckoutEffect.OrderPlaced>())
+        assertEquals(1, clearCart.calls)
     }
 
     @Test
-    fun `a declined card returns to the payment step`() {
-        sut().test(dispatcher)
-            .computation(Cart.summary.contract) { cart }
-            .withInitialProcessing(CheckoutSignal.Start, CheckoutSignal.SubmitAddress(address))
-            .testSignal(CheckoutSignal.SubmitPayment(declinedCard)) {
-                val state = lastData<CheckoutState>()!!
-                assertEquals(CheckoutStep.Payment, state.step)
-                assertEquals("Card declined by the bank", state.message)
-            }
+    fun `a declined card returns to the payment step, and a retry succeeds`() = sut().test(dispatcher) {
+        fake(Cart.summary) { cart }
+        fake(Cart.clear)
+
+        send(CheckoutSignal.Start)
+        send(CheckoutSignal.SubmitAddress(address))
+        send(CheckoutSignal.SubmitPayment(declinedCard))
+        val declined = awaitState(Checkout.state)
+        assertEquals(CheckoutStep.Payment, declined.step)
+        assertEquals("Card declined by the bank", declined.message)
+
+        send(CheckoutSignal.SubmitPayment(goodCard))
+        assertEquals(CheckoutStep.Confirmed("TS-1001"), awaitState(Checkout.state).step)
     }
 
     @Test
-    fun `a declined card can be retried`() {
-        sut().test(dispatcher)
-            .computation(Cart.summary.contract) { cart }
-            .withInitialProcessing(
-                CheckoutSignal.Start,
-                CheckoutSignal.SubmitAddress(address),
-                CheckoutSignal.SubmitPayment(declinedCard),
-            )
-            .testSignal(CheckoutSignal.SubmitPayment(goodCard)) {
-                assertEquals(CheckoutStep.Confirmed("TS-1001"), lastData<CheckoutState>()!!.step)
-            }
+    fun `cancelling at the address step ends checkout`() = sut().test(dispatcher) {
+        fake(Cart.summary) { cart }
+
+        send(CheckoutSignal.Start)
+        send(CheckoutSignal.Cancel)
+
+        assertEquals(CheckoutState(message = "Checkout cancelled."), awaitState(Checkout.state))
+        expectNoEffects()
     }
 
     @Test
-    fun `cancelling at the address step ends checkout`() {
-        sut().test(dispatcher)
-            .computation(Cart.summary.contract) { cart }
-            .withInitialProcessing(CheckoutSignal.Start)
-            .testSignal(CheckoutSignal.Cancel) {
-                assertEquals(CheckoutState(message = "Checkout cancelled."), lastData<CheckoutState>())
-            }
-    }
+    fun `an empty cart cannot be checked out`() = sut().test(dispatcher) {
+        fake(Cart.summary) { CartState() }
 
-    @Test
-    fun `an empty cart cannot be checked out`() {
-        sut().test(dispatcher)
-            .computation(Cart.summary.contract) { CartState() }
-            .testSignal(CheckoutSignal.Start) {
-                assertEquals(CheckoutState(message = "Your cart is empty."), lastData<CheckoutState>())
-            }
+        send(CheckoutSignal.Start)
+
+        assertEquals(CheckoutState(message = "Your cart is empty."), awaitState(Checkout.state))
     }
 }

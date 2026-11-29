@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `transformer(name) { }` / `transformer(contracts) { }` builder: `state(handle, initial)` returns a `StateFlow` that publishes on change, `on<T>` handles signals and effects, `answer` / `handle` serve queries and commands, and handlers call handles directly (`Catalog.productById(id)`, `Cart.clear()`). It builds a regular `Transformer`, so it works with every router API and mixes with the classic API through each handle's `contract`.
 - `Transmission.Message`, a sealed parent of `Signal` and `Effect`; exhaustive `when` over `Transmission` is unaffected.
 - `awaitSignal<T>()` in builder handlers: suspends until the next `T` reaches the transformer and returns it, giving up the turn while waiting; variants with `cancelOn` and `timeout` return `null` on cancel or timeout. Types a handler waits for are declared with `accepts<T>()`. Replaces checkpoints for multi-step flows: no contracts, no `validate` handlers.
+- `transmission-test`: a test DSL, `transformer.test(dispatcher) { fake(...); send(...); awaitState(...); awaitEffect<T>() }`, with fakes for queries, state and commands (which record their calls), and failure messages that list everything seen.
 - `CoroutineScope.router(name, transformers…) { global() }`: a router cleared when its scope ends, so ViewModels need no `RouterViewModel` subclass; `router.state(handle, initial)` and `router.stream(handle)` read a feature's state; `RouterViewModel.streamDataAsState(handle, initial)` for subclasses.
 
 ### Changed

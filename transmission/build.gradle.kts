@@ -1,12 +1,12 @@
 plugins {
-    id("com.trendyol.transmission.android.library")
-    id("com.trendyol.transmission.kotlin.multiplatform")
-    id("com.trendyol.transmission.publish")
-    id("com.trendyol.transmission.dokka")
+    id("com.yigitozgumus.transmission.android.library")
+    id("com.yigitozgumus.transmission.kotlin.multiplatform")
+    id("com.yigitozgumus.transmission.publish")
+    id("com.yigitozgumus.transmission.dokka")
 }
 
 android {
-    namespace = "com.trendyol.transmission.core"
+    namespace = "com.yigitozgumus.transmission.core"
 }
 
 kotlin {
@@ -31,7 +31,7 @@ kotlin {
 // Benchmarks are opt-in: ./gradlew :transmission:jvmTest -Pbenchmark
 tasks.withType<Test>().configureEach {
     if (project.hasProperty("benchmark")) {
-        filter { includeTestsMatching("com.trendyol.transmission.benchmark.*") }
+        filter { includeTestsMatching("com.yigitozgumus.transmission.benchmark.*") }
         testLogging { showStandardStreams = true }
     } else {
         exclude("**/benchmark/**")

@@ -5,7 +5,12 @@ All notable changes to the Transmission library will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0-beta01] - 2026-11-29
+
+### Migration
+- **Breaking:** the Maven group is now `com.yigitozgumus` (was `com.trendyol`): use `com.yigitozgumus:transmission`, `com.yigitozgumus:transmission-viewmodel` and `com.yigitozgumus:transmission-test`.
+- **Breaking:** packages moved from `com.trendyol.transmission`, `com.trendyol.transmissionviewmodel` and `com.trendyol.transmissiontest` to `com.yigitozgumus.transmission`, `com.yigitozgumus.transmissionviewmodel` and `com.yigitozgumus.transmissiontest`. Replacing `com.trendyol.` with `com.yigitozgumus.` in imports is enough.
+- See the breaking changes below: global routing is opt-in, computations propagate failures, handlers freeze at bind, observer streams drop beyond capacity, and `RouterViewModel` state starts eagerly.
 
 ### Added
 - `Transformer.configure { ... }` for class-friendly transformer composition.

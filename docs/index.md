@@ -5,11 +5,11 @@ Transmission is an experimental asynchronous communication library for Kotlin Mu
 ## Quick Start
 
 ```kotlin
-import com.trendyol.transmission.Transmission
-import com.trendyol.transmission.router.builder.TransmissionRouter
-import com.trendyol.transmission.router.streamData
-import com.trendyol.transmission.transformer.Transformer
-import com.trendyol.transmission.transformer.configure
+import com.yigitozgumus.transmission.Transmission
+import com.yigitozgumus.transmission.router.builder.TransmissionRouter
+import com.yigitozgumus.transmission.router.streamData
+import com.yigitozgumus.transmission.transformer.Transformer
+import com.yigitozgumus.transmission.transformer.configure
 
 object Increment : Transmission.Signal
 data class CounterData(val count: Int) : Transmission.Data

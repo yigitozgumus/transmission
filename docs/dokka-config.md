@@ -52,7 +52,7 @@ build/dokka/htmlMultiModule/
 ## Customization
 
 The Dokka configuration can be customized in:
-- `gradle/build-logic/convention/src/main/kotlin/com/trendyol/transmission/DokkaConvention.kt`
+- `gradle/build-logic/convention/src/main/kotlin/com/yigitozgumus/transmission/DokkaConvention.kt`
 - Individual module `build.gradle.kts` files
 - Root `build.gradle.kts` for multi-module settings
 

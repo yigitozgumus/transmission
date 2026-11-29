@@ -2,7 +2,7 @@ site_name: Transmission
 repo_name: Transmission
 site_description: "Experimental asynchronous communication for Business Logic"
 site_author: Trendyol
-repo_url: https://github.com/trendyol/transmission
+repo_url: https://github.com/yigitozgumus/transmission
 remote_branch: gh-pages
 site_dir: build/site
 

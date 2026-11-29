@@ -1,7 +1,7 @@
 # Transmission
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Trendyol/transmission/badge)](https://scorecard.dev/viewer/?uri=github.com/Trendyol/transmission)
-![Maven Central Version](https://img.shields.io/maven-central/v/com.trendyol/transmission)
+![Maven Central Version](https://img.shields.io/maven-central/v/com.yigitozgumus/transmission)
 
 Transmission is a Kotlin Multiplatform library for router-based asynchronous communication between business-logic components.
 

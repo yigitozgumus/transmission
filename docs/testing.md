@@ -9,7 +9,7 @@ Add the testing module to your project:
 ```kotlin
 // build.gradle.kts
 dependencies {
-    testImplementation("com.trendyol:transmission-test:<version>")
+    testImplementation("com.yigitozgumus:transmission-test:<version>")
 }
 ```
 
@@ -18,7 +18,7 @@ dependencies {
 For testing, you'll typically need these imports:
 
 ```kotlin
-import com.trendyol.transmission.test.*
+import com.yigitozgumus.transmission.test.*
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull

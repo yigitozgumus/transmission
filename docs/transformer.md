@@ -93,7 +93,7 @@ override val handlers: Handlers = handlers {
 ### Example from the Shop Sample
 
 A transformer can be very small. The promotions transformer validates a code and answers only the cart, with a
-targeted effect (`samples/shop/src/commonMain/kotlin/com/trendyol/transmission/shop/cart/PromotionTransformer.kt`):
+targeted effect (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/cart/PromotionTransformer.kt`):
 
 ```kotlin
 class PromotionTransformer(
@@ -382,7 +382,7 @@ class ResourceTransformer : Transformer() {
 
 The checkout is one handler that reads top to bottom. It pauses on a checkpoint for the address, then for the
 payment (again after each declined card), then places the order. While it waits it gives up its turn, so the same
-transformer's `SubmitAddress` and `SubmitPayment` handlers can release it (`samples/shop/src/commonMain/kotlin/com/trendyol/transmission/shop/checkout/CheckoutTransformer.kt`):
+transformer's `SubmitAddress` and `SubmitPayment` handlers can release it (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/checkout/CheckoutTransformer.kt`):
 
 ```kotlin
 onSignal<CheckoutSignal.Start> {

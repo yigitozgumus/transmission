@@ -16,28 +16,28 @@ java {
 gradlePlugin {
     plugins {
         register("publishConvention") {
-            id = "com.trendyol.transmission.publish"
-            implementationClass = "com.trendyol.transmission.PublishConvention"
+            id = "com.yigitozgumus.transmission.publish"
+            implementationClass = "com.yigitozgumus.transmission.PublishConvention"
         }
         register("androidLibrary") {
-            id = "com.trendyol.transmission.android.library"
-            implementationClass = "com.trendyol.transmission.AndroidLibraryConventionPlugin"
+            id = "com.yigitozgumus.transmission.android.library"
+            implementationClass = "com.yigitozgumus.transmission.AndroidLibraryConventionPlugin"
         }
         register("androidApplication") {
-            id = "com.trendyol.transmission.android.application"
-            implementationClass = "com.trendyol.transmission.AndroidApplicationConventionPlugin"
+            id = "com.yigitozgumus.transmission.android.application"
+            implementationClass = "com.yigitozgumus.transmission.AndroidApplicationConventionPlugin"
         }
         register("kotlinMultiplatform") {
-            id = "com.trendyol.transmission.kotlin.multiplatform"
-            implementationClass = "com.trendyol.transmission.KotlinMultiplatformConventionPlugin"
+            id = "com.yigitozgumus.transmission.kotlin.multiplatform"
+            implementationClass = "com.yigitozgumus.transmission.KotlinMultiplatformConventionPlugin"
         }
         register("dokka") {
-            id = "com.trendyol.transmission.dokka"
-            implementationClass = "com.trendyol.transmission.DokkaConventionPlugin"
+            id = "com.yigitozgumus.transmission.dokka"
+            implementationClass = "com.yigitozgumus.transmission.DokkaConventionPlugin"
         }
         register("detekt") {
-            id = "com.trendyol.transmission.detekt"
-            implementationClass = "com.trendyol.transmission.DetektConventionPlugin"
+            id = "com.yigitozgumus.transmission.detekt"
+            implementationClass = "com.yigitozgumus.transmission.DetektConventionPlugin"
         }
     }
 }

@@ -12,4 +12,4 @@ Make sure you always use stable and security supported versions.
 
 ## Reporting a Vulnerability
 
-If you encounter any security issues, please do not hesitate to create a new [issue](https://github.com/trendyol/transmission/issues/new) with `security` label.
+If you encounter any security issues, please do not hesitate to create a new [issue](https://github.com/yigitozgumus/transmission/issues/new) with `security` label.

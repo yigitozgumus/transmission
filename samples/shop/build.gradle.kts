@@ -4,12 +4,12 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.compose.compiler)
-    id("com.trendyol.transmission.android.application")
-    id("com.trendyol.transmission.kotlin.multiplatform")
+    id("com.yigitozgumus.transmission.android.application")
+    id("com.yigitozgumus.transmission.kotlin.multiplatform")
 }
 
 android {
-    namespace = "com.trendyol.transmission.shop"
+    namespace = "com.yigitozgumus.transmission.shop"
 }
 
 kotlin {
@@ -50,7 +50,7 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "com.trendyol.transmission.shop.MainKt"
+        mainClass = "com.yigitozgumus.transmission.shop.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)

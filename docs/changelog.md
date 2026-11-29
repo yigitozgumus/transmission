@@ -5,6 +5,17 @@ All notable changes to the Transmission library will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Built with Kotlin 2.4.21, Android Gradle Plugin 9.5.3, Gradle 9.9.3, Compose Multiplatform 1.12.2, kotlinx.coroutines 1.11.0, Dokka 2.3.0 and KSP 2.3.14.
+- **Breaking:** the `iosX64` (Intel simulator) target is no longer published; the JetBrains libraries Transmission depends on dropped it. `iosArm64` and `iosSimulatorArm64` remain.
+- **Breaking:** Android minSdk is now 23 (was 21), matching current AndroidX.
+- `transmission-viewmodel` depends on `lifecycle-viewmodel` instead of `lifecycle-viewmodel-compose`, and no longer leaks `kotlinx-coroutines-test`, JUnit and Turbine to apps.
+- Android targets use the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`).
+- The shop sample follows the AGP 9 layout: `shared`, `androidApp`, `desktopApp` and `iosApp`.
+- The build pins its daemon to JDK 21 (`gradle/gradle-daemon-jvm.properties`); running Gradle needs JDK 17 or newer.
+
 ## [2.0.0-beta01] - 2026-11-29
 
 ### Migration

@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
 plugins {
     `kotlin-dsl`
 }
@@ -5,46 +7,44 @@ plugins {
 repositories {
     mavenCentral()
     google()
+    gradlePluginPortal()
 }
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(21)
     }
+}
+
+// Gradle's embedded Kotlin is older than the Kotlin Gradle plugin we compile against.
+tasks.withType<KotlinCompile>().configureEach {
+    compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
 }
 
 gradlePlugin {
     plugins {
-        register("publishConvention") {
-            id = "com.yigitozgumus.transmission.publish"
-            implementationClass = "com.yigitozgumus.transmission.PublishConvention"
-        }
-        register("androidLibrary") {
-            id = "com.yigitozgumus.transmission.android.library"
-            implementationClass = "com.yigitozgumus.transmission.AndroidLibraryConventionPlugin"
+        register("kotlinMultiplatform") {
+            id = "com.yigitozgumus.transmission.kotlin.multiplatform"
+            implementationClass = "com.yigitozgumus.transmission.KotlinMultiplatformConventionPlugin"
         }
         register("androidApplication") {
             id = "com.yigitozgumus.transmission.android.application"
             implementationClass = "com.yigitozgumus.transmission.AndroidApplicationConventionPlugin"
         }
-        register("kotlinMultiplatform") {
-            id = "com.yigitozgumus.transmission.kotlin.multiplatform"
-            implementationClass = "com.yigitozgumus.transmission.KotlinMultiplatformConventionPlugin"
+        register("publishConvention") {
+            id = "com.yigitozgumus.transmission.publish"
+            implementationClass = "com.yigitozgumus.transmission.PublishConvention"
         }
         register("dokka") {
             id = "com.yigitozgumus.transmission.dokka"
             implementationClass = "com.yigitozgumus.transmission.DokkaConventionPlugin"
         }
-        register("detekt") {
-            id = "com.yigitozgumus.transmission.detekt"
-            implementationClass = "com.yigitozgumus.transmission.DetektConventionPlugin"
-        }
     }
 }
 
 dependencies {
-    implementation(libs.gradle.maven.publish.plugin)
-    compileOnly(libs.android.gradlePlugin)
-    compileOnly(libs.kotlin.gradlePlugin)
-    compileOnly(libs.dokka.gradlePlugin)
+    compileOnly(libs.android.gradle.plugin)
+    compileOnly(libs.kotlin.gradle.plugin)
+    compileOnly(libs.dokka.gradle.plugin)
+    compileOnly(libs.maven.publish.gradle.plugin)
 }

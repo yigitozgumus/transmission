@@ -37,7 +37,7 @@ router.streamData<CounterData>().collect { data ->
 
 [`samples/shop`](samples/shop) is a small shop for Android, desktop and iOS that uses every feature: multiple routers
 that opt in to talk to each other, cross-router effects and queries, targeted effects, checkpoint-driven checkout,
-error isolation, and a live inspector. Run it on desktop with `./gradlew :samples:shop:run`.
+error isolation, and a live inspector. Run it on desktop with `./gradlew :samples:shop:desktopApp:run`.
 
 ## Documentation
 

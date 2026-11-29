@@ -271,7 +271,7 @@ fun `should fallback when external service fails`() {
 ### Shop Sample: Transformer Tests
 
 Mock the contracts a transformer depends on and drive a multi-step checkpoint flow in one test
-(`samples/shop/src/commonTest/.../CheckoutTransformerTest.kt`):
+(`samples/shop/shared/src/commonTest/.../CheckoutTransformerTest.kt`):
 
 ```kotlin
 @Test
@@ -293,7 +293,7 @@ slow the test down.
 ### Shop Sample: Routers Working Together
 
 To test several routers together, create them on one `StandardTestDispatcher` and use `advanceUntilIdle()`
-(`samples/shop/src/commonTest/.../ShopFlowTest.kt`):
+(`samples/shop/shared/src/commonTest/.../ShopFlowTest.kt`):
 
 ```kotlin
 @Test

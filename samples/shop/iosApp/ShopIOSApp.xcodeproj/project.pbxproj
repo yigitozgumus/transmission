@@ -157,7 +157,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "cd \"$SRCROOT/../../../\"\n./gradlew samples:shop:embedAndSignAppleFrameworkForXcode\n";
+			shellScript = "cd \"$SRCROOT/../../../\"\n# Gradle 9 needs JDK 17+; Xcode may run with an older default JDK.\nexport JAVA_HOME=\"$(/usr/libexec/java_home -v 21 2>/dev/null || /usr/libexec/java_home -v 17)\"\n./gradlew :samples:shop:shared:embedAndSignAppleFrameworkForXcode\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -297,7 +297,8 @@
 				DEVELOPMENT_ASSET_PATHS = "\"ShopIOSApp/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FRAMEWORK_SEARCH_PATHS = "$SRCROOT/../../build/xcode-frameworks/${CONFIGURATION}/${SDK_NAME}";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = "$SRCROOT/../shared/build/xcode-frameworks/${CONFIGURATION}/${SDK_NAME}";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ShopIOSApp/Info.plist;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -337,7 +338,8 @@
 				DEVELOPMENT_ASSET_PATHS = "\"ShopIOSApp/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FRAMEWORK_SEARCH_PATHS = "$SRCROOT/../../build/xcode-frameworks/${CONFIGURATION}/${SDK_NAME}";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = "$SRCROOT/../shared/build/xcode-frameworks/${CONFIGURATION}/${SDK_NAME}";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ShopIOSApp/Info.plist;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;

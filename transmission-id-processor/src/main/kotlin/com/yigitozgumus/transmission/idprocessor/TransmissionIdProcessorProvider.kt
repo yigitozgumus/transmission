@@ -11,6 +11,7 @@ import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.Modifier
+import com.google.devtools.ksp.ApiFeatures
 import com.google.devtools.ksp.validate
 
 private const val COMBINED_RESOLVER_PACKAGE = "com.yigitozgumus.transmission.router"
@@ -39,14 +40,16 @@ private class TransmissionIdProcessor(
     private val processedNames = mutableSetOf<String>()
     private var combinedGenerated = false
 
+    // One ApiFeatures instance shared by every KSP call, as KSP 2.3 requires.
+    override val apiFeatures: ApiFeatures = object : ApiFeatures {}
+
     override fun process(resolver: Resolver): List<KSAnnotated> {
         val symbols = resolver
             .getSymbolsWithAnnotation(GENERATE_ID_ANNOTATION)
             .filterIsInstance<KSClassDeclaration>()
             .toList()
 
-        val valid = symbols.filter { it.validate() }
-        val invalid = symbols.filterNot { it.validate() }
+        val (valid, invalid) = symbols.partition { it.validate({ _, _ -> true }, apiFeatures) }
 
         valid.forEach { root ->
             val qualifiedName = root.qualifiedName?.asString()

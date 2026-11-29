@@ -101,7 +101,7 @@ val holder = dataHolder(
 ## Example from the Shop Sample
 
 The cart keeps its whole state in one data holder. Every `update` publishes the new `CartState`, and other routers
-read it through the holder's contract (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/cart/CartTransformer.kt`):
+read it through the holder's contract (`samples/shop/shared/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/cart/CartTransformer.kt`):
 
 ```kotlin
 class CartTransformer(

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Library and ViewModel tests
+        run: ./gradlew :transmission:jvmTest :transmission-viewmodel:jvmTest --no-configuration-cache
+
+      - name: Sample tests
+        run: ./gradlew :samples:shop:desktopTest --no-configuration-cache
+
+      - name: Build the sample for Android
+        run: ./gradlew :samples:shop:assembleDebug --no-configuration-cache

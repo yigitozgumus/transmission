@@ -90,15 +90,33 @@ override val handlers: Handlers = handlers {
 }
 ```
 
-### Complete Example from Counter Sample
+### Example from the Shop Sample
+
+A transformer can be very small. The promotions transformer validates a code and answers only the cart, with a
+targeted effect (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/cart/PromotionTransformer.kt`):
 
 ```kotlin
-class Worker(val id: String) : Transformer() {
-    
-    override val handlers: Handlers = handlers {
-        onSignal<CounterSignal.Lookup> {
-            send(CounterData("Transformer $id updated data to ${compute(lookUpAndReturn, id)}"))
+class PromotionTransformer(
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : Transformer(identity = Contract.identity("promotions"), dispatcher = dispatcher) {
+
+    init {
+        configure {
+            onSignal<CartSignal.ApplyPromo> { signal ->
+                val code = signal.code.trim().uppercase()
+                val percentOff = CODES[code]
+                val outcome = when {
+                    code.isEmpty() -> PromoEffect.Rejected(signal.code, "enter a code")
+                    percentOff == null -> PromoEffect.Rejected(code, "unknown code")
+                    else -> PromoEffect.Applied(Promo(code, percentOff))
+                }
+                send(outcome, CartContracts.identity)
+            }
         }
+    }
+
+    companion object {
+        val CODES = mapOf("SAVE10" to 10, "HALFOFF" to 50)
     }
 }
 ```
@@ -276,6 +294,20 @@ override val handlers: Handlers = handlers {
 }
 ```
 
+## Concurrency Guarantees
+
+Each transformer processes its signals, effects and executions one at a time, in arrival order, through a single
+mailbox. Handlers of one transformer never run concurrently, so plain `var` state inside a transformer is safe.
+
+- Messages from one sender to one transformer arrive in the order they were sent.
+- `router.process(...)` calls are routed in caller order; calls made before the router finishes initializing are delivered once it is ready.
+- Data from one transformer reaches observers in the order it was sent; initial data holder values come first.
+- Different transformers run concurrently. There is no global order across transformers.
+- `send`, `publish` and `execute` never suspend. `compute` and `getData` wait for their answer while keeping the turn.
+- `pauseOn` gives up the turn while waiting, so other messages, including ones from this transformer, can run and validate the checkpoint. The handler continues right after the message that released it.
+- Computations run in the caller's coroutine, outside the owner's mailbox, and should only read state. Cancelling the caller cancels the computation.
+- Queries are answered directly, without messaging: `getData` reads the owner's storage, and `execute` hands the work to the owner's mailbox in call order.
+
 ## Advanced Features
 
 ### Checkpoint Tracking (Experimental)
@@ -346,48 +378,52 @@ class ResourceTransformer : Transformer() {
 }
 ```
 
-## Complete Example from Components Sample
+## Complete Example from the Shop Sample
+
+The checkout is one handler that reads top to bottom. It pauses on a checkpoint for the address, then for the
+payment (again after each declined card), then places the order. While it waits it gives up its turn, so the same
+transformer's `SubmitAddress` and `SubmitPayment` handlers can release it (`samples/shop/src/commonMain/kotlin/com/yigitozgumus/transmission/shop/checkout/CheckoutTransformer.kt`):
 
 ```kotlin
-class InputTransformer(
-    private val defaultDispatcher: CoroutineDispatcher
-) : Transformer(dispatcher = defaultDispatcher) {
-
-    private val holder = dataHolder(InputUiState(), holderContract)
-
-    override val computations: Computations = computations {
-        register(writtenInputContract) {
-            delay(1.seconds)
-            WrittenInput(holder.getValue().writtenText)
-        }
-        register(writtenInputWithArgs) {
-            WrittenInput(it)
-        }
+onSignal<CheckoutSignal.Start> {
+    val cart = compute(CartContracts.summary)          // reads the cart router
+    if (cart.lines.isEmpty()) {
+        state.update { CheckoutState(message = "Your cart is empty.") }
+        return@onSignal
     }
+    state.update { CheckoutState(step = CheckoutStep.Address, cart = cart) }
 
-    @OptIn(ExperimentalTransmissionApi::class)
-    override val handlers: Handlers = handlers {
-        onSignal<InputSignal.InputUpdate> { signal ->
-            holder.update { it.copy(writtenText = signal.value) }
-            val color = pauseOn(colorCheckpoint)
-            send(
-                effect = ColorPickerEffect.SelectedColorUpdate(color),
-                identity = multiOutputTransformerIdentity
-            )
-            publish(effect = InputEffect.InputUpdate(signal.value))
-        }
-        onEffect<ColorPickerEffect.BackgroundColorUpdate> { effect ->
-            validate(colorCheckpoint, effect.color)
-            holder.update { it.copy(backgroundColor = effect.color) }
-        }
+    val address = when (val input = pauseOn(CheckoutContracts.address)) {
+        is StepInput.Submitted -> input.value
+        StepInput.Cancelled -> return@onSignal state.update { CheckoutState(message = "Checkout cancelled.") }
     }
+    state.update { it.copy(step = CheckoutStep.Payment, address = address) }
 
-    companion object {
-        val writtenInputWithArgs = Contract.computationWithArgs<String, WrittenInput>()
-        val writtenInputContract = Contract.computation<WrittenInput>()
-        val holderContract = Contract.dataHolder<InputUiState>()
-        val colorCheckpoint = Contract.checkpointWithArgs<Color>()
+    while (true) {
+        val payment = when (val input = pauseOn(CheckoutContracts.payment)) {
+            is StepInput.Submitted -> input.value
+            StepInput.Cancelled -> return@onSignal state.update { CheckoutState(message = "Checkout cancelled.") }
+        }
+        state.update { it.copy(step = CheckoutStep.Placing, message = null) }
+        val orderId = try {
+            paymentGateway.charge(payment, cart.totalCents)
+        } catch (declined: PaymentDeclinedException) {
+            state.update { it.copy(step = CheckoutStep.Payment, message = declined.message) }
+            continue
+        }
+        execute(CartContracts.clear)                       // empties the cart in the cart router
+        publish(CheckoutEffect.OrderPlaced(orderId, cart.totalCents))
+        state.update { it.copy(step = CheckoutStep.Confirmed(orderId)) }
+        return@onSignal
     }
+}
+
+onSignal<CheckoutSignal.SubmitAddress> { signal ->
+    validate(CheckoutContracts.address, StepInput.Submitted(signal.address))
+}
+
+onSignal<CheckoutSignal.SubmitPayment> { signal ->
+    validate(CheckoutContracts.payment, StepInput.Submitted(signal.payment))
 }
 ```
 

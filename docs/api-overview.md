@@ -12,7 +12,7 @@ The core library provides:
 - **Handlers**: `onSignal<T>` and `onEffect<T>` route exact transmission types to suspending handler blocks.
 - **Data holders**: transformer-owned state that can publish updates to router data streams.
 - **Contracts**: typed keys for identities, data holders, computations, executions, and checkpoints.
-- **Global router registration**: routers register globally by default so effects and unresolved queries can cross router boundaries.
+- **Global router registration**: routers that opt in with `registerToGlobalRouter()` exchange effects and resolve unresolved queries across router boundaries. Routers are isolated by default.
 
 ## Testing Module: `transmission-test`
 

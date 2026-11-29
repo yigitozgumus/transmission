@@ -1,8 +1,9 @@
 site_name: Transmission
 repo_name: Transmission
-site_description: "Experimental asynchronous communication for Business Logic"
-site_author: Trendyol
-repo_url: https://github.com/trendyol/transmission
+site_description: "Router-based asynchronous communication between business-logic components for Kotlin Multiplatform"
+site_author: Yiğit Özgümüş
+site_url: https://yigitozgumus.github.io/transmission/
+repo_url: https://github.com/yigitozgumus/transmission
 remote_branch: gh-pages
 site_dir: build/site
 
@@ -74,6 +75,7 @@ nav:
   - 'Introduction': index.md
   - 'How To Use': 'how_to_use.md'
   - 'Setting Up': 'setup.md'
+  - 'Migrating to 2.0': 'migration-2.0.md'
   - 'Transmissions': 'transmissions.md'
   - 'Transformer': 'transformer.md'
   - 'TransmissionRouter': 'router.md'
@@ -82,5 +84,8 @@ nav:
   - 'Contracts': 'contracts.md'
   - 'Transformer Communication': 'transformer_communication.md'
   - 'Testing': 'testing.md'
+  - 'Sample App': 'sample.md'
+  - 'API Overview': 'api-overview.md'
+  - 'IDE Plugin': 'transmission-visualizer.md'
   - 'Changelog': 'changelog.md'
   # - 'Roadmap': 'roadmap.md'

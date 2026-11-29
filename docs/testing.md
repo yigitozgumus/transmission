@@ -9,7 +9,7 @@ Add the testing module to your project:
 ```kotlin
 // build.gradle.kts
 dependencies {
-    testImplementation("com.trendyol:transmission-test:<version>")
+    testImplementation("com.yigitozgumus:transmission-test:<version>")
 }
 ```
 
@@ -18,7 +18,7 @@ dependencies {
 For testing, you'll typically need these imports:
 
 ```kotlin
-import com.trendyol.transmission.test.*
+import com.yigitozgumus.transmission.test.*
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -268,49 +268,45 @@ fun `should fallback when external service fails`() {
 
 ## Testing with Real Examples
 
-### Counter Sample Test
+### Shop Sample: Transformer Tests
+
+Mock the contracts a transformer depends on and drive a multi-step checkpoint flow in one test
+(`samples/shop/src/commonTest/.../CheckoutTransformerTest.kt`):
 
 ```kotlin
 @Test
-fun `worker should process lookup signal correctly`() {
-    val worker = Worker("test-worker")
-    
-    worker.test()
-        .testSignal(CounterSignal.Lookup) {
-            val data = lastData<CounterData>()
-            assertTrue(data?.id?.contains("test-worker") == true)
+fun `address then payment places the order`() {
+    CheckoutTransformer(FakePaymentGateway(), dispatcher).test(dispatcher)
+        .computation(CartContracts.summary) { cart }
+        .checkpointWithArgs(CheckoutContracts.address, StepInput.Submitted(address))
+        .checkpointWithArgs(CheckoutContracts.payment, StepInput.Submitted(goodCard))
+        .testSignal(CheckoutSignal.Start) {
+            assertEquals(CheckoutStep.Confirmed("TS-1001"), lastData<CheckoutState>()!!.step)
+            assertEquals(CheckoutEffect.OrderPlaced("TS-1001", 3600), lastEffect())
         }
 }
 ```
 
-### Components Sample Test
+With a `StandardTestDispatcher`, delays in fakes run in virtual time, so the 900 ms fake payment gateway does not
+slow the test down.
+
+### Shop Sample: Routers Working Together
+
+To test several routers together, create them on one `StandardTestDispatcher` and use `advanceUntilIdle()`
+(`samples/shop/src/commonTest/.../ShopFlowTest.kt`):
 
 ```kotlin
 @Test
-fun `input transformer should handle input updates`() {
-    val inputTransformer = InputTransformer(Dispatchers.Unconfined)
-    
-    inputTransformer.test()
-        .testSignal(InputSignal.InputUpdate("Hello World")) {
-            // Verify state update
-            val state = lastData<InputUiState>()
-            assertEquals("Hello World", state?.writtenText)
-            
-            // Verify effect publication
-            val effect = lastEffect<InputEffect.InputUpdate>()
-            assertEquals("Hello World", effect?.value)
-        }
-}
+fun `catalog, cart and checkout cooperate across routers`() = runTest(dispatcher) {
+    val catalog = router("catalog", global = true, CatalogTransformer(FakeProductRepository(), dispatcher))
+    val cart = router("cart", global = true, CartTransformer(dispatcher), PromotionTransformer(dispatcher))
 
-@Test
-fun `color picker should handle background color update`() {
-    val colorPickerTransformer = ColorPickerTransformer()
-    
-    colorPickerTransformer.test()
-        .testEffect(ColorPickerEffect.BackgroundColorUpdate(Color.Gray)) {
-            val state = lastData<ColorPickerUiState>()
-            assertEquals(Color.Gray, state?.backgroundColor)
-        }
+    catalog.process(CatalogSignal.Load)
+    catalog.process(CatalogSignal.AddToCart("espresso"))
+    cart.process(CartSignal.ApplyPromo("SAVE10"))
+    advanceUntilIdle()
+
+    assertEquals(1, cart.queryHelper.getData(CartContracts.state)!!.itemCount)
 }
 ```
 

@@ -1,7 +1,7 @@
 # Transmission Visualizer
 
 
-An IntelliJ IDEA/Android Studio plugin for visualizing and navigating [Transmission library](https://trendyol.github.io/transmission/) signal flows in Kotlin Multiplatform projects.
+An IntelliJ IDEA/Android Studio plugin for visualizing and navigating [Transmission library](https://yigitozgumus.github.io/transmission/) signal flows in Kotlin Multiplatform projects.
 
 ## Overview
 

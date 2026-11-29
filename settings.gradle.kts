@@ -23,9 +23,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "transmission"
 include(":transmission")
+include(":transmission-id-processor")
 include(":transmission-test")
 include(":transmission-viewmodel")
-include(":samples:components")
-include(":samples:counter")
+include(":samples:shop")
 includeBuild("gradle/build-logic")
 include(":transmission-visualizer")

@@ -4,22 +4,24 @@ This guide provides instructions for adding the Transmission library to your Kot
 
 ## Gradle Setup
 
-### Maven Central (Recommended - Version 1.6.0+)
+### Maven Central (Recommended)
 
-Starting from version 1.6.0, Transmission is published to Maven Central for better Kotlin Multiplatform support.
+From version 2.0.0, Transmission is published to Maven Central under the `com.yigitozgumus` group, and its packages
+are `com.yigitozgumus.transmission.*`. Versions 1.6.0 to 1.8.0 were published as `com.trendyol:transmission` with
+`com.trendyol.transmission.*` packages.
 
 Add the dependency to your app's build.gradle file:
 
 ```groovy
 // In your app's build.gradle file
 dependencies {
-    implementation 'com.trendyol:transmission:<latest-version>'
+    implementation 'com.yigitozgumus:transmission:<latest-version>'
     
     // For Android ViewModel integration
-    implementation 'com.trendyol:transmission-viewmodel:<latest-version>'
+    implementation 'com.yigitozgumus:transmission-viewmodel:<latest-version>'
     
     // If you need testing utilities
-    testImplementation 'com.trendyol:transmission-test:<latest-version>'
+    testImplementation 'com.yigitozgumus:transmission-test:<latest-version>'
 }
 ```
 
@@ -28,13 +30,13 @@ Or in Kotlin DSL:
 ```kotlin
 // In your app's build.gradle.kts file
 dependencies {
-    implementation("com.trendyol:transmission:<latest-version>")
+    implementation("com.yigitozgumus:transmission:<latest-version>")
     
     // For Android ViewModel integration
-    implementation("com.trendyol:transmission-viewmodel:<latest-version>")
+    implementation("com.yigitozgumus:transmission-viewmodel:<latest-version>")
     
     // If you need testing utilities
-    testImplementation("com.trendyol:transmission-test:<latest-version>")
+    testImplementation("com.yigitozgumus:transmission-test:<latest-version>")
 }
 ```
 
@@ -92,7 +94,7 @@ dependencies {
 }
 ```
 
-Replace `<latest-version>` with the latest version from [GitHub Releases](https://github.com/Trendyol/transmission/releases).
+Replace `<latest-version>` with the latest version from [GitHub Releases](https://github.com/yigitozgumus/transmission/releases).
 
 ## Project Structure
 
@@ -152,7 +154,7 @@ kotlin {
     sourceSets {
         val commonMain by getting {
             dependencies {
-                implementation("com.trendyol:transmission:<latest-version>")
+                implementation("com.yigitozgumus:transmission:<latest-version>")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
             }
         }
@@ -160,7 +162,7 @@ kotlin {
         val commonTest by getting {
             dependencies {
                 implementation(kotlin("test"))
-                implementation("com.trendyol:transmission-test:<latest-version>")
+                implementation("com.yigitozgumus:transmission-test:<latest-version>")
             }
         }
     }
@@ -267,8 +269,8 @@ kotlin {
     sourceSets {
         val commonMain by getting {
             dependencies {
-                implementation("com.trendyol:transmission:<latest-version>")
-                implementation("com.trendyol:transmission-viewmodel:<latest-version>")
+                implementation("com.yigitozgumus:transmission:<latest-version>")
+                implementation("com.yigitozgumus:transmission-viewmodel:<latest-version>")
                 
                 // Multiplatform ViewModel
                 implementation("androidx.lifecycle:lifecycle-viewmodel:2.7.0")
@@ -279,8 +281,8 @@ kotlin {
 
 // Or for Android-only module
 dependencies {
-    implementation("com.trendyol:transmission:<latest-version>")
-    implementation("com.trendyol:transmission-viewmodel:<latest-version>")
+    implementation("com.yigitozgumus:transmission:<latest-version>")
+    implementation("com.yigitozgumus:transmission-viewmodel:<latest-version>")
     
     // ViewModel and Lifecycle
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
@@ -420,11 +422,11 @@ If you're using ProGuard or R8, add the following rules to your ProGuard configu
 
 ```proguard
 # Transmission Library
--keep class com.trendyol.transmission.** { *; }
--keepclassmembers class * implements com.trendyol.transmission.Transmission { *; }
+-keep class com.yigitozgumus.transmission.** { *; }
+-keepclassmembers class * implements com.yigitozgumus.transmission.Transmission { *; }
 
 # RouterViewModel (if using)
--keep class com.trendyol.transmissionviewmodel.** { *; }
+-keep class com.yigitozgumus.transmissionviewmodel.** { *; }
 ```
 
 This ensures that your Transmission interfaces and classes are not obfuscated, which is important for reflection-based operations in the library.

@@ -1,12 +1,12 @@
 plugins {
-    id("com.trendyol.transmission.android.library")
-    id("com.trendyol.transmission.kotlin.multiplatform")
-    id("com.trendyol.transmission.publish")
-    id("com.trendyol.transmission.dokka")
+    id("com.yigitozgumus.transmission.android.library")
+    id("com.yigitozgumus.transmission.kotlin.multiplatform")
+    id("com.yigitozgumus.transmission.publish")
+    id("com.yigitozgumus.transmission.dokka")
 }
 
 android {
-    namespace = "com.trendyol.transmission.viewmodel"
+    namespace = "com.yigitozgumus.transmission.viewmodel"
 }
 
 kotlin {

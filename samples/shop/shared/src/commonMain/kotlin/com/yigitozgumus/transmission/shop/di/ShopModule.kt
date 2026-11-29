@@ -1,11 +1,11 @@
 package com.yigitozgumus.transmission.shop.di
 
-import com.yigitozgumus.transmission.shop.cart.CartTransformer
 import com.yigitozgumus.transmission.shop.cart.CartViewModel
-import com.yigitozgumus.transmission.shop.cart.PromotionTransformer
-import com.yigitozgumus.transmission.shop.catalog.CatalogTransformer
+import com.yigitozgumus.transmission.shop.cart.cartTransformer
+import com.yigitozgumus.transmission.shop.cart.promotionTransformer
+import com.yigitozgumus.transmission.shop.catalog.catalogTransformer
 import com.yigitozgumus.transmission.shop.catalog.CatalogViewModel
-import com.yigitozgumus.transmission.shop.checkout.CheckoutTransformer
+import com.yigitozgumus.transmission.shop.checkout.checkoutTransformer
 import com.yigitozgumus.transmission.shop.checkout.CheckoutViewModel
 import com.yigitozgumus.transmission.shop.data.FakePaymentGateway
 import com.yigitozgumus.transmission.shop.data.FakeProductRepository
@@ -25,21 +25,17 @@ val dataModule = module {
     single<PaymentGateway> { FakePaymentGateway() }
 }
 
-/** Transformers are created per ViewModel (factory): each ViewModel's router owns its own instances. */
+/** Each ViewModel's router owns its own transformer instances. */
 val transformerModule = module {
-    factory { CatalogTransformer(get()) }
-    factory { CartTransformer() }
-    factory { PromotionTransformer() }
-    factory { CheckoutTransformer(get()) }
     factory { OrderingTransformer() }
     factory { CounterTransformer() }
     factory { ResilienceTransformer() }
 }
 
 val viewModelModule = module {
-    viewModel { CatalogViewModel(get()) }
-    viewModel { CartViewModel(get(), get()) }
-    viewModel { CheckoutViewModel(get()) }
+    viewModel { CatalogViewModel(catalogTransformer(get())) }
+    viewModel { CartViewModel(cartTransformer(), promotionTransformer()) }
+    viewModel { CheckoutViewModel(checkoutTransformer(get())) }
     viewModel { LabViewModel(get(), get(), get()) }
 }
 

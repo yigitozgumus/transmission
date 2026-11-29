@@ -2,7 +2,7 @@ package com.yigitozgumus.transmission.shop.cart
 
 import com.yigitozgumus.transmission.Transmission
 import com.yigitozgumus.transmission.shop.data.Product
-import com.yigitozgumus.transmission.transformer.request.Contract
+import com.yigitozgumus.transmission.Contracts
 
 /** Effects other routers publish to change the cart. */
 sealed interface CartEffect : Transmission.Effect {
@@ -38,13 +38,26 @@ data class CartState(
     val totalCents: Long get() = subtotalCents - discountCents
 }
 
-object CartContracts {
-    val identity = Contract.identity("cart")
-    val state = Contract.dataHolder<CartState>("cartState")
+fun CartState.add(product: Product): CartState {
+    val existing = lines.find { it.product.id == product.id }
+    return copy(
+        lines = if (existing == null) lines + CartLine(product, quantity = 1)
+        else lines.map { if (it === existing) it.copy(quantity = it.quantity + 1) else it }
+    )
+}
 
-    /** Checkout, in another router, reads the cart through this computation. */
-    val summary = Contract.computation<CartState>(debugName = "cartSummary")
+fun CartState.changeQuantity(productId: String, delta: Int): CartState = copy(
+    lines = lines
+        .map { if (it.product.id == productId) it.copy(quantity = it.quantity + delta) else it }
+        .filter { it.quantity > 0 }
+)
 
-    /** Checkout empties the cart through this execution once an order is placed. */
-    val clear = Contract.execution("clearCart")
+object Cart : Contracts() {
+    val state by state<CartState>()
+
+    /** Checkout, in another router, reads the cart through this query. */
+    val summary by query<CartState>()
+
+    /** Checkout empties the cart through this command once an order is placed. */
+    val clear by command()
 }

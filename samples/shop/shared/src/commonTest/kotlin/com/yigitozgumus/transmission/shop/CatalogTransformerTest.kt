@@ -2,7 +2,7 @@ package com.yigitozgumus.transmission.shop
 
 import com.yigitozgumus.transmission.shop.catalog.CatalogSignal
 import com.yigitozgumus.transmission.shop.catalog.CatalogState
-import com.yigitozgumus.transmission.shop.catalog.CatalogTransformer
+import com.yigitozgumus.transmission.shop.catalog.catalogTransformer
 import com.yigitozgumus.transmission.shop.cart.CartEffect
 import com.yigitozgumus.transmission.shop.data.Category
 import com.yigitozgumus.transmission.shop.data.FakeProductRepository
@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class CatalogTransformerTest {
 
     private val dispatcher = StandardTestDispatcher()
-    private fun sut() = CatalogTransformer(FakeProductRepository(), dispatcher)
+    private fun sut() = catalogTransformer(FakeProductRepository(), dispatcher)
 
     @Test
     fun `search keeps only matching products`() {

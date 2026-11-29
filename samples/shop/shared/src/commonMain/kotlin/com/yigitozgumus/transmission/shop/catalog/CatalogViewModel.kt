@@ -1,14 +1,15 @@
 package com.yigitozgumus.transmission.shop.catalog
 
 import com.yigitozgumus.transmission.shop.data.Category
+import com.yigitozgumus.transmission.transformer.Transformer
 import com.yigitozgumus.transmission.shop.inspector.InspectedRouterViewModel
 import kotlinx.coroutines.flow.StateFlow
 
 class CatalogViewModel(
-    catalogTransformer: CatalogTransformer,
+    catalogTransformer: Transformer,
 ) : InspectedRouterViewModel("catalog-router", setOf(catalogTransformer), global = true) {
 
-    val state: StateFlow<CatalogState> = streamDataAsState(CatalogContracts.state, CatalogState())
+    val state: StateFlow<CatalogState> = streamDataAsState(Catalog.state.contract, CatalogState())
 
     init {
         processSignal(CatalogSignal.Load)

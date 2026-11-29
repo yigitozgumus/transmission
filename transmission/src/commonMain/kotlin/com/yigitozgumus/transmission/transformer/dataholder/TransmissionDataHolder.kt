@@ -83,7 +83,7 @@ internal class TransmissionDataHolderImpl<T : Transmission.Data?>(
     private val publishUpdates: Boolean,
     private val transformer: Transformer,
     private val contract: Contract.DataHolder<T>
-) : TransmissionDataHolder<T> {
+) : TransmissionDataHolder<T>, PublishesInitialValue {
 
     private val holder = MutableStateFlow(initialValue)
 
@@ -114,7 +114,7 @@ internal class TransmissionDataHolderImpl<T : Transmission.Data?>(
     }
 
     /** Publishes the current value when the transformer binds to a router, before any message is processed. */
-    internal fun publishCurrentValue() {
+    override fun publishCurrentValue() {
         if (!publishUpdates) return
         val current = holder.value ?: return
         publish(current)
@@ -129,4 +129,9 @@ internal class TransmissionDataHolderImpl<T : Transmission.Data?>(
             )
         )
     }
+}
+
+/** State owned by a transformer whose current value is published when the transformer binds to a router. */
+internal interface PublishesInitialValue {
+    fun publishCurrentValue()
 }

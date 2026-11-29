@@ -4,7 +4,7 @@ import com.yigitozgumus.transmission.Transmission
 import com.yigitozgumus.transmission.shop.cart.CartState
 import com.yigitozgumus.transmission.shop.data.Address
 import com.yigitozgumus.transmission.shop.data.PaymentDetails
-import com.yigitozgumus.transmission.transformer.request.Contract
+import com.yigitozgumus.transmission.Contracts
 
 sealed interface CheckoutSignal : Transmission.Signal {
     data object Start : CheckoutSignal
@@ -33,15 +33,6 @@ data class CheckoutState(
     val message: String? = null,
 ) : Transmission.Data
 
-/** What the user hands to a waiting checkout step: their input, or a request to stop. */
-sealed interface StepInput<out T : Any> {
-    data class Submitted<T : Any>(val value: T) : StepInput<T>
-    data object Cancelled : StepInput<Nothing>
-}
-
-object CheckoutContracts {
-    val identity = Contract.identity("checkout")
-    val state = Contract.dataHolder<CheckoutState>("checkoutState")
-    val address = Contract.checkpointWithArgs<StepInput<Address>>("address")
-    val payment = Contract.checkpointWithArgs<StepInput<PaymentDetails>>("payment")
+object Checkout : Contracts() {
+    val state by state<CheckoutState>()
 }

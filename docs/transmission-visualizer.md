@@ -56,19 +56,21 @@ sealed interface CounterSignal : Transmission.Signal {
     data object Decrement : CounterSignal    // ← Gutter icon appears here
 }
 
-// Your Transformer
+// Your Transformer (classic API)
 class CounterTransformer : Transformer() {
-    override val handlers: Handlers = handlers {
-        onSignal<CounterSignal.Increment> {    // ← Shows up in flow analysis
-            // Handle increment
-        }
-        
-        onSignal<CounterSignal.Decrement> {    // ← Shows up in flow analysis
-            // Handle decrement  
+    init {
+        configure {
+            onSignal<CounterSignal.Increment> { /* … */ }    // ← Shows up in flow analysis
+            onSignal<CounterSignal.Decrement> { /* … */ }    // ← Shows up in flow analysis
         }
     }
 }
 ```
+
+!!! warning "Builder API not detected yet"
+    The plugin finds handlers by the classic names `onSignal` and `onEffect`, and producers by `send` and
+    `publish`. It doesn't yet detect the builder API's `on<T>` handlers or `emit`, so transformers built with
+    `transformer { }` show only their `publish` calls.
 
 When you click the gutter icon next to `CounterSignal.Increment`, the visualizer will show:
 
@@ -84,7 +86,7 @@ Signal: Increment
 
 ## Supported Transmission Patterns
 
-The visualizer supports all Transmission library patterns:
+The visualizer supports these patterns:
 
 - ✅ **Signals**: `Transmission.Signal` implementations
 - ✅ **Effects**: `Transmission.Effect` implementations
@@ -97,7 +99,7 @@ The visualizer supports all Transmission library patterns:
 
 - **IDE**: IntelliJ IDEA 2024.3+ or Android Studio Hedgehog+
 - **Kotlin Plugin**: Latest version recommended
-- **Transmission Library**: Any version (the plugin detects patterns, not specific versions)
+- **Transmission Library**: any version; see the note above for the builder API
 
 ## Configuration
 

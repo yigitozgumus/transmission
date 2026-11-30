@@ -55,10 +55,10 @@ fun Transformer.configure(scope: TransformerConfigurationScope.() -> Unit): Tran
 }
 
 /**
- * Creates a small anonymous [Transformer] configured with [configure].
+ * Creates a [Transformer] configured with [configure]. Part of the classic API.
  *
- * Prefer subclassing [Transformer] plus [configure] for production code that relies on dependency injection.
- * This function is useful for tests, examples, or simple local transformer definitions.
+ * New code should use the builder: `transformer(name) { }` or `transformer(contracts) { }` in
+ * `com.yigitozgumus.transmission`, with `on<T>`, `state(...)`, `answer` and `handle`.
  */
 fun transformer(
     identity: Contract.Identity = Contract.identity(),

@@ -23,7 +23,7 @@ needs only `Signal`, `Effect` and `Data` branches.
 
 ### Characteristics
 - Entry point for user interactions
-- Processed by TransmissionRouter
+- Sent to a router with `router.process(signal)`
 - Distributed to relevant Transformers
 - Should be immutable data classes or objects
 
@@ -180,8 +180,8 @@ fun searchTransformer(api: SearchApi) = transformer("search") {
 }
 ```
 
-Classic transformers use `onSignal<T>`, `onEffect<T>` and `send(data)` inside `configure { }`; see
-[Handlers](handlers.md).
+The deprecated classic API handles these with `onSignal<T>`, `onEffect<T>` and `send(data)` inside `configure { }`;
+see [Handlers](handlers.md#classic-api-deprecated).
 
 ## Best Practices
 

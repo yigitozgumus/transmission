@@ -1,35 +1,47 @@
-# Transmission Library API Overview
+# API Overview
 
-Transmission is a Kotlin Multiplatform library for router-based asynchronous communication between business-logic components.
+Transmission is a Kotlin Multiplatform library for asynchronous communication between business-logic components.
+This page lists the public API by module. Every entry links to the page that covers it.
 
 ## Core Module: `transmission`
 
-The core library provides:
-
-- **`TransmissionRouter`**: central router for processing signals/effects, streaming data/effects, and serving queries.
-- **`Transformer`**: base class for business logic. Transformers handle `Transmission.Signal` and `Transmission.Effect` values and can emit `Transmission.Data`.
-- **`configure { ... }` / `transformer { ... }`**: composition APIs for declaring handlers, data holders, computations, executions, and lifecycle callbacks together.
-- **Handlers**: `onSignal<T>` and `onEffect<T>` route exact transmission types to suspending handler blocks.
-- **Data holders**: transformer-owned state that can publish updates to router data streams.
-- **Contracts**: typed keys for identities, data holders, computations, executions, and checkpoints.
-- **Global router registration**: routers that opt in with `registerToGlobalRouter()` exchange effects and resolve unresolved queries across router boundaries. Routers are isolated by default.
+| API | What it is | Page |
+| --- | --- | --- |
+| `Transmission.Signal`, `Transmission.Effect`, `Transmission.Data` | Messages from outside, messages between transformers, and output to observers | [Transmissions](transmissions.md) |
+| `Contracts` with `state<T>()`, `query<R>()`, `queryWith<A, R>()`, `command()`, `commandWith<A>()` | A feature's public state, queries and commands, as named handles | [Contracts](contracts.md) |
+| `transformer(name) { }`, `transformer(contracts) { }` | Builds a transformer | [Transformer](transformer.md) |
+| `state(handle, initial)` | Transformer-owned state, published on every change | [State](dataholder.md) |
+| `on<T> { }`, `accepts<T>()`, `awaitSignal<T>()` | Handles messages and waits for the next one | [Handlers](handlers.md) |
+| `answer(query) { }`, `handle(command) { }` | Serves a feature's queries and commands | [Contracts](contracts.md) |
+| `emit`, `publish(effect)`, `publish(effect, to = …)`, `Cart.summary()`, `Cart.clear()` | What a handler can do | [Transformer Communication](transformer_communication.md) |
+| `onError { }`, `onCleared { }` | Error and lifecycle callbacks | [Transformer](transformer.md) |
+| `scope.router(name, transformers…) { }`, `global()` | A router that lives as long as its scope, optionally joined to other routers | [Router](router.md) |
+| `router.process(message)`, `router.state(handle, initial)`, `router.stream(handle)` | Sends input and observes output | [Router](router.md) |
 
 ## Testing Module: `transmission-test`
 
-Testing utilities for transformer and router flows, including helpers for driving signals/effects and asserting emitted data.
+| API | What it is |
+| --- | --- |
+| `transformer.test(dispatcher) { }` | Runs a test against one transformer |
+| `fake(query)`, `fake(state, value)`, `fake(command)` | Stand-ins for the transformer's neighbours |
+| `send`, `awaitState`, `awaitData<T>()`, `awaitEffect<T>()`, `expectNoEffects()`, `settle()` | Drives the test and checks its output |
 
-## ViewModel Module: `transmission-viewmodel`
-
-ViewModel integration around `TransmissionRouter`:
-
-- **`RouterViewModel`**: creates and owns a router from a transformer set or `TransformerSetLoader`.
-- **`RouterViewModelConfig`**: configures router capacity, dispatcher, and identity.
-- **Stream helpers**: expose typed data/effect flows and data `StateFlow`s.
+See [Testing](testing.md).
 
 ## Typical Flow
 
-1. Define `Transmission.Signal`, `Transmission.Effect`, and `Transmission.Data` types.
-2. Create one or more `Transformer`s with `configure { ... }`, `transformer { ... }`, or subclass overrides.
-3. Install transformers in a `TransmissionRouter` with `addTransformerSet(...)` or `addLoader(...)`.
-4. Send inputs with `router.process(signal)`.
-5. Observe outputs with `router.streamData<T>()` and `router.streamEffect<T>()`.
+1. Declare a feature's signals, effects and state classes, and a `Contracts` object listing its handles.
+2. Build its transformer with `transformer(Contracts) { }`: `state(...)`, `on<T>` handlers, `answer` and `handle`.
+3. In a ViewModel, create a router with `viewModelScope.router(name, transformers…)`. Call `global()` if it must
+   reach other routers.
+4. Send input with `router.process(signal)`, and observe state with `router.state(handle, initial)`.
+5. Test the transformer with `transformer.test { send(...); awaitState(...) }`.
+
+## Deprecated
+
+- **`transmission-viewmodel` (`RouterViewModel`):** use `viewModelScope.router(...)` in a plain `ViewModel`.
+- **Classic transformer API:** `Transformer` subclasses with `configure { }`, `onSignal` and `onEffect`, `Contract`
+  factories, `dataHolder`, `TransmissionRouter { }`, and the `TransmissionTest` harness.
+- **Checkpoints:** `pauseOn`, `validate` and `Contract.checkpoint()` will be removed in 3.0; use `awaitSignal`.
+
+The classic API keeps working in 2.x. Its reference is under [Classic API](classic/transformer.md).

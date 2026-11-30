@@ -1,5 +1,6 @@
 package com.yigitozgumus.transmission.shop.lab
 
+import com.yigitozgumus.transmission.transformer.Transformer
 import androidx.lifecycle.viewModelScope
 import com.yigitozgumus.transmission.shop.cart.CartEffect
 import com.yigitozgumus.transmission.router.streamData
@@ -22,9 +23,9 @@ data class CounterRun(val expected: Int, val actual: Int)
  * [CartEffect.AddItem] the catalog publishes.
  */
 class LabViewModel(
-    ordering: OrderingTransformer,
-    counter: CounterTransformer,
-    resilience: ResilienceTransformer,
+    ordering: Transformer,
+    counter: Transformer,
+    resilience: Transformer,
 ) : InspectedViewModel("lab-router", global = false, ordering, counter, resilience) {
 
     private var burstStart: TimeSource.Monotonic.ValueTimeMark? = null

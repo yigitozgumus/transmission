@@ -11,10 +11,10 @@ import com.yigitozgumus.transmission.shop.data.FakePaymentGateway
 import com.yigitozgumus.transmission.shop.data.FakeProductRepository
 import com.yigitozgumus.transmission.shop.data.PaymentGateway
 import com.yigitozgumus.transmission.shop.data.ProductRepository
-import com.yigitozgumus.transmission.shop.lab.CounterTransformer
 import com.yigitozgumus.transmission.shop.lab.LabViewModel
-import com.yigitozgumus.transmission.shop.lab.OrderingTransformer
-import com.yigitozgumus.transmission.shop.lab.ResilienceTransformer
+import com.yigitozgumus.transmission.shop.lab.counterTransformer
+import com.yigitozgumus.transmission.shop.lab.orderingTransformer
+import com.yigitozgumus.transmission.shop.lab.resilienceTransformer
 import org.koin.core.context.startKoin
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.KoinAppDeclaration
@@ -25,21 +25,15 @@ val dataModule = module {
     single<PaymentGateway> { FakePaymentGateway() }
 }
 
-/** Each ViewModel's router owns its own transformer instances. */
-val transformerModule = module {
-    factory { OrderingTransformer() }
-    factory { CounterTransformer() }
-    factory { ResilienceTransformer() }
-}
-
+/** Each ViewModel's router owns its own transformer instances, created here. */
 val viewModelModule = module {
     viewModel { CatalogViewModel(catalogTransformer(get())) }
     viewModel { CartViewModel(cartTransformer(), promotionTransformer()) }
     viewModel { CheckoutViewModel(checkoutTransformer(get())) }
-    viewModel { LabViewModel(get(), get(), get()) }
+    viewModel { LabViewModel(orderingTransformer(), counterTransformer(), resilienceTransformer()) }
 }
 
 fun initKoin(appDeclaration: KoinAppDeclaration = {}) = startKoin {
-    modules(dataModule, transformerModule, viewModelModule)
+    modules(dataModule, viewModelModule)
     appDeclaration()
 }

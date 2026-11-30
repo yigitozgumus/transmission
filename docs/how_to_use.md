@@ -117,9 +117,10 @@ fun `adding ten publishes a milestone`() = counterTransformer(dispatcher).test(d
 
 See [Testing](testing.md) for fakes and the other assertions.
 
-## Classic API
+## Classic API (Deprecated)
 
-Transformers can also be classes that call `configure { onSignal<T> { } }`, with contracts created by
-`Contract.dataHolder()`, `Contract.computation()` and friends, routers built with `TransmissionRouter { }`, and
-ViewModels that extend `RouterViewModel`. That API keeps working and the two styles mix: every handle exposes its
-classic contract as `handle.contract`. Each reference page ends with a section on the classic form.
+Transformer classes that call `configure { onSignal<T> { } }`, `Contract.dataHolder()` / `Contract.computation()`
+contracts, routers built with `TransmissionRouter { }`, and ViewModels that extend `RouterViewModel` make up the
+classic API, which is deprecated. It keeps working in 2.x, and the two styles mix while you migrate: every handle
+exposes its classic contract as `handle.contract`. Each reference page ends with a table mapping classic calls to the
+builder API; the old reference is under [Classic API](classic/transformer.md).

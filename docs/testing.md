@@ -10,7 +10,7 @@ order, then await what it produced. Several routers together are tested with pla
 kotlin {
     sourceSets {
         commonTest.dependencies {
-            implementation("com.yigitozgumus:transmission-test:2.0.0-beta01")
+            implementation("com.yigitozgumus:transmission-test:2.0.0-beta02")
             implementation(kotlin("test"))
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:<version>")
         }

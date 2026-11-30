@@ -46,12 +46,12 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation("com.yigitozgumus:transmission:2.0.0-beta01")
+            implementation("com.yigitozgumus:transmission:2.0.0-beta02")
             implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel:2.11.0")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
-            implementation("com.yigitozgumus:transmission-test:2.0.0-beta01")
+            implementation("com.yigitozgumus:transmission-test:2.0.0-beta02")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
         }
     }
@@ -63,10 +63,10 @@ kotlin {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.yigitozgumus:transmission:2.0.0-beta01")
+    implementation("com.yigitozgumus:transmission:2.0.0-beta02")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:<version>")
 
-    testImplementation("com.yigitozgumus:transmission-test:2.0.0-beta01")
+    testImplementation("com.yigitozgumus:transmission-test:2.0.0-beta02")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
 ```

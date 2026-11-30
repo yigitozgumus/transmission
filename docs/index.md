@@ -6,9 +6,8 @@ references to each other.
 
 ```kotlin
 dependencies {
-    implementation("com.yigitozgumus:transmission:2.0.0-beta01")
-    implementation("com.yigitozgumus:transmission-viewmodel:2.0.0-beta01") // optional
-    testImplementation("com.yigitozgumus:transmission-test:2.0.0-beta01")   // optional
+    implementation("com.yigitozgumus:transmission:2.0.0-beta02")
+    testImplementation("com.yigitozgumus:transmission-test:2.0.0-beta02")   // optional
 }
 ```
 

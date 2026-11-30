@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-beta02] - 2026-11-30
+
 ### Added
 - `Contracts`: declare a feature's state, queries and commands as delegated properties (`val summary by query<CartState>()`); handles are named after the object and property (`Cart.summary`).
 - `transformer(name) { }` / `transformer(contracts) { }` builder: `state(handle)` returns a `StateFlow` that publishes on change, `on<T>` handles signals and effects, `answer` / `handle` serve queries and commands, and handlers call handles directly (`Catalog.productById(id)`, `Cart.clear()`). It builds a regular `Transformer`, so it works with every router API and mixes with the classic API through each handle's `contract`.
@@ -15,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `transmission-test`: a test DSL, `transformer.test(dispatcher) { fake(...); send(...); awaitState(...); awaitEffect<T>() }`, with fakes for queries, state and commands (which record their calls), and failure messages that list everything seen.
 - `CoroutineScope.router(name, transformers…) { global() }`: a router cleared when its scope ends, so ViewModels need no `RouterViewModel` subclass; `router.state(handle)` and `router.stream(handle)` read a feature's state wherever its owner is, starting from the initial value declared with `state(initial)` in the `Contracts` object; `RouterViewModel.streamDataAsState(handle, initial)` for subclasses.
 
+### Deprecated
+- The classic API: `Transformer` subclasses with `configure { }`, `onSignal` / `onEffect`, `Contract` factories, `dataHolder`, `TransmissionRouter { }`, `RouterViewModel` (`transmission-viewmodel`) and the `TransmissionTest` harness. They keep working in 2.x; the docs map each to the builder API.
+- Checkpoints (`pauseOn`, `validate`, `Contract.checkpoint()` / `checkpointWithArgs()` and the harness's checkpoint mocks), in favour of `awaitSignal`. They will be removed in 3.0.
+- `Transformer`'s `capacity` parameter is ignored: a transformer's mailbox is unbounded so `send`, `publish` and executions never suspend. Set buffer sizes on the router with `setCapacity`.
+
 ### Changed
 - Built with Kotlin 2.4.21, Android Gradle Plugin 9.5.3, Gradle 9.9.3, Compose Multiplatform 1.12.2, kotlinx.coroutines 1.11.0, Dokka 2.3.0 and KSP 2.3.14.
 - **Breaking:** the `iosX64` (Intel simulator) target is no longer published; the JetBrains libraries Transmission depends on dropped it. `iosArm64` and `iosSimulatorArm64` remain.
@@ -22,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `transmission-viewmodel` depends on `lifecycle-viewmodel` instead of `lifecycle-viewmodel-compose`, and no longer leaks `kotlinx-coroutines-test`, JUnit and Turbine to apps.
 - Android targets use the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`).
 - The shop sample follows the AGP 9 layout: `shared`, `androidApp`, `desktopApp` and `iosApp`.
+- IDE plugin: detects the builder API (`on<T>`, `accepts<T>()`, `awaitSignal<T>()` and `emit`).
+- Docs lead with the builder API; the classic reference moved to a deprecated section.
 - The build pins its daemon to JDK 21 (`gradle/gradle-daemon-jvm.properties`); running Gradle needs JDK 17 or newer.
 
 ## [2.0.0-beta01] - 2026-11-29

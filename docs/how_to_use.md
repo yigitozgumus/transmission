@@ -27,7 +27,7 @@ property (`Counter.count`), so logs and errors are readable without repeating na
 import com.yigitozgumus.transmission.Contracts
 
 object Counter : Contracts() {
-    val count by state<Count>()
+    val count by state(Count(0))
     val limit by query<Int>()
     val clear by command()
 }
@@ -39,7 +39,7 @@ object Counter : Contracts() {
 import com.yigitozgumus.transmission.transformer
 
 fun counterTransformer() = transformer(Counter) {
-    val count = state(Counter.count, Count(0))      // a StateFlow that publishes every change
+    val count = state(Counter.count)      // a StateFlow that publishes every change
 
     on<Add> { signal ->
         count.update { Count(it.value + signal.amount) }
@@ -70,14 +70,14 @@ import com.yigitozgumus.transmission.state
 class CounterViewModel : ViewModel() {
     private val router = viewModelScope.router("counter", counterTransformer(), loggerTransformer())
 
-    val count: StateFlow<Count> = router.state(Counter.count, Count(0))
+    val count: StateFlow<Count> = router.state(Counter.count)
 
     fun add(amount: Int) = router.process(Add(amount))
     fun reset() = router.process(Reset)
 }
 ```
 
-`router.state(handle, initial)` starts from the holder's current value, so nothing published before the UI subscribes
+`router.state(handle)` starts from the holder's current value, so nothing published before the UI subscribes
 is missed. To observe any data or effect by type, use `router.streamData<T>()` and `router.streamEffect<T>()`.
 
 ## 5. Talk to other transformers

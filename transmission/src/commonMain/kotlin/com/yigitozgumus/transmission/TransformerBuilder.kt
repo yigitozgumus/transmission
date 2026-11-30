@@ -24,7 +24,7 @@ annotation class TransmissionDsl
  *
  * ```kotlin
  * fun counter() = transformer("counter") {
- *     val count = state(Counter.count, Count(0))
+ *     val count = state(Counter.count)
  *     on<Increment> { count.update { Count(it.value + 1) } }
  * }
  * ```
@@ -66,10 +66,11 @@ class TransformerBuilder internal constructor(
     internal val scope: TransmissionScope = TransmissionScopeImpl(transformer)
 
     /**
-     * State published as [handle]: every change reaches observers and other transformers can read it. The returned
-     * [TransformerState] is a [StateFlow] whose value you assign or [TransformerState.update].
+     * State published as [handle], starting from the handle's initial value unless [initial] overrides it. Every
+     * change reaches observers and other transformers can read it. The returned [TransformerState] is a [StateFlow]
+     * whose value you assign or [TransformerState.update].
      */
-    fun <T : Transmission.Data?> state(handle: StateHandle<T>, initial: T): TransformerState<T> =
+    fun <T : Transmission.Data?> state(handle: StateHandle<T>, initial: T = handle.initial): TransformerState<T> =
         TransformerState(transformer, handle.contract, initial)
 
     /** Published state without a handle: observers receive it by type. */

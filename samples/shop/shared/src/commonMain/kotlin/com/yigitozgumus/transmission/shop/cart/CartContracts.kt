@@ -53,7 +53,7 @@ fun CartState.changeQuantity(productId: String, delta: Int): CartState = copy(
 )
 
 object Cart : Contracts() {
-    val state by state<CartState>()
+    val state by state(CartState())
 
     /** Checkout, in another router, reads the cart through this query. */
     val summary by query<CartState>()

@@ -13,7 +13,7 @@ import kotlin.reflect.KProperty
  *
  * ```kotlin
  * object Cart : Contracts() {
- *     val state by state<CartState>()
+ *     val state by state(CartState())
  *     val summary by query<CartState>()
  *     val quantityOf by queryWith<String, Int>()
  *     val clear by command()
@@ -33,9 +33,12 @@ abstract class Contracts(name: String? = null) {
     /** Identity of the transformer created with `transformer(this) { }`. */
     val identity: Contract.Identity by lazy { Contract.identity(this.name) }
 
-    /** Data published by the feature, readable from other transformers and observable from the UI. */
-    protected fun <T : Transmission.Data?> state(): HandleDelegate<StateHandle<T>> =
-        HandleDelegate { property -> StateHandle(Contract.dataHolder(qualified(property))) }
+    /**
+     * Data published by the feature, readable from other transformers and observable from the UI. [initial] is the
+     * value the owner starts from, and the value observers see until the owner has published.
+     */
+    protected fun <T : Transmission.Data?> state(initial: T): HandleDelegate<StateHandle<T>> =
+        HandleDelegate { property -> StateHandle(Contract.dataHolder(qualified(property)), initial) }
 
     /** A value other transformers can ask for, computed on each call. */
     protected fun <R> query(cached: Boolean = false): HandleDelegate<Query<R>> =
@@ -72,8 +75,14 @@ class HandleDelegate<H : Any> internal constructor(
     }
 }
 
-/** Published data of a feature. Wraps a [Contract.DataHolder], available as [contract] for the classic API. */
-class StateHandle<T : Transmission.Data?> internal constructor(val contract: Contract.DataHolder<T>) {
+/**
+ * Published data of a feature, starting from [initial]. Wraps a [Contract.DataHolder], available as [contract] for the
+ * classic API.
+ */
+class StateHandle<T : Transmission.Data?> internal constructor(
+    val contract: Contract.DataHolder<T>,
+    val initial: T,
+) {
     override fun toString(): String = contract.debugName ?: "StateHandle"
 }
 

@@ -11,17 +11,17 @@ data object Increment : Transmission.Signal
 data class Count(val value: Int) : Transmission.Data
 
 object Counter : Contracts() {
-    val count by state<Count>()
+    val count by state(Count(0))
 }
 
 fun counterTransformer() = transformer(Counter) {
-    val count = state(Counter.count, Count(0))
+    val count = state(Counter.count)
     on<Increment> { count.update { Count(it.value + 1) } }
 }
 
 class CounterViewModel : ViewModel() {
     private val router = viewModelScope.router("counter", counterTransformer())
-    val count: StateFlow<Count> = router.state(Counter.count, Count(0))
+    val count: StateFlow<Count> = router.state(Counter.count)
     fun increment() = router.process(Increment)
 }
 ```

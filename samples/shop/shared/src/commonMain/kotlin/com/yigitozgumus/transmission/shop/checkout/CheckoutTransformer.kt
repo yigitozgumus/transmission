@@ -18,7 +18,7 @@ fun checkoutTransformer(
     paymentGateway: PaymentGateway,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) = transformer(Checkout, dispatcher) {
-    val state = state(Checkout.state, CheckoutState())
+    val state = state(Checkout.state)
     fun cancelled() { state.value = CheckoutState(message = "Checkout cancelled.") }
 
     accepts<CheckoutSignal.SubmitAddress>()

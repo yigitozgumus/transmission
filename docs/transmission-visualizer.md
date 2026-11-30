@@ -58,7 +58,7 @@ sealed interface CounterSignal : Transmission.Signal {
 
 // Your Transformer
 fun counterTransformer() = transformer(Counter) {
-    val count = state(Counter.count, Count(0))
+    val count = state(Counter.count)
     on<CounterSignal.Increment> { count.update { Count(it.value + 1) } }    // ← Shows up in flow analysis
     on<CounterSignal.Decrement> { count.update { Count(it.value - 1) } }    // ← Shows up in flow analysis
 }

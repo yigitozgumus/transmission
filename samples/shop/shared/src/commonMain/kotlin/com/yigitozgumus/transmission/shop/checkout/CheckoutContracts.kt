@@ -34,5 +34,5 @@ data class CheckoutState(
 ) : Transmission.Data
 
 object Checkout : Contracts() {
-    val state by state<CheckoutState>()
+    val state by state(CheckoutState())
 }

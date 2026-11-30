@@ -7,12 +7,12 @@ is a delegated property named after the object and the property, so errors and l
 
 ```kotlin
 object Catalog : Contracts() {
-    val state by state<CatalogState>()
+    val state by state(CatalogState())
     val productById by queryWith<String, Product?>(cached = true)
 }
 
 object Cart : Contracts() {
-    val state by state<CartState>()
+    val state by state(CartState())
     val summary by query<CartState>()
     val clear by command()
 }
@@ -20,7 +20,7 @@ object Cart : Contracts() {
 
 | Declaration | Served with | Called with |
 | --- | --- | --- |
-| `state<T>()` | `state(handle, initial)` | `Cart.state()` in a handler; `router.state(handle, initial)` in UI code |
+| `state(initial)` | `state(handle)` | `Cart.state()` in a handler; `router.state(handle)` in UI code |
 | `query<R>(cached = false)` | `answer(query) { }` | `Cart.summary()` |
 | `queryWith<A, R>(cached = false)` | `answer(query) { args -> }` | `Catalog.productById(id)` |
 | `command()` | `handle(command) { }` | `Cart.clear()` |
@@ -35,7 +35,7 @@ object Cart : Contracts() {
 
 ```kotlin
 fun cartTransformer() = transformer(Cart) {
-    val cart = state(Cart.state, CartState())
+    val cart = state(Cart.state)
 
     on<CartEffect.AddItem> { effect ->
         val product = Catalog.productById(effect.productId) ?: return@on   // a query served in another router
@@ -52,11 +52,11 @@ The same object also addresses the transformer: other transformers send it a tar
 
 ## State
 
-`state<T>()` declares data the feature publishes. The owner creates it with `state(handle, initial)`; see
-[State](dataholder.md).
+`state(initial)` declares data the feature publishes and the value it starts from. The owner creates it with
+`state(handle)`, which starts from that value (pass a second argument to start elsewhere); see [State](dataholder.md).
 
 - In a handler of another transformer, `Cart.state()` returns the owner's current value.
-- In UI code, `router.state(Cart.state, CartState())` is a `StateFlow` that follows it.
+- In UI code, `router.state(Cart.state)` is a `StateFlow` that follows it.
 
 ## Queries
 
@@ -89,12 +89,12 @@ in call order, serialized with its handlers, so it may change state:
 
 ```kotlin
 object Orders : Contracts() {
-    val state by state<OrdersState>()
+    val state by state(OrdersState())
     val cancel by commandWith<String>()
 }
 
 fun ordersTransformer() = transformer(Orders) {
-    val orders = state(Orders.state, OrdersState())
+    val orders = state(Orders.state)
     handle(Orders.cancel) { orderId -> orders.update { it.cancel(orderId) } }
 }
 
@@ -137,7 +137,7 @@ migrate.
 | Classic (deprecated) | Builder |
 | --- | --- |
 | `Contract.identity()` | `transformer(name) { }` or `transformer(contracts) { }` |
-| `Contract.dataHolder<T>()` | `val state by state<T>()` |
+| `Contract.dataHolder<T>()` | `val state by state(initial)` |
 | `Contract.computation<R>(useCache)` | `val q by query<R>(cached)` |
 | `Contract.computationWithArgs<A, R>()` | `val q by queryWith<A, R>()` |
 | `Contract.execution()` / `executionWithArgs<A>()` | `val c by command()` / `commandWith<A>()` |

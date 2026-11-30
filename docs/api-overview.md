@@ -8,15 +8,15 @@ This page lists the public API by module. Every entry links to the page that cov
 | API | What it is | Page |
 | --- | --- | --- |
 | `Transmission.Signal`, `Transmission.Effect`, `Transmission.Data` | Messages from outside, messages between transformers, and output to observers | [Transmissions](transmissions.md) |
-| `Contracts` with `state<T>()`, `query<R>()`, `queryWith<A, R>()`, `command()`, `commandWith<A>()` | A feature's public state, queries and commands, as named handles | [Contracts](contracts.md) |
+| `Contracts` with `state(initial)`, `query<R>()`, `queryWith<A, R>()`, `command()`, `commandWith<A>()` | A feature's public state, queries and commands, as named handles | [Contracts](contracts.md) |
 | `transformer(name) { }`, `transformer(contracts) { }` | Builds a transformer | [Transformer](transformer.md) |
-| `state(handle, initial)` | Transformer-owned state, published on every change | [State](dataholder.md) |
+| `state(handle)` | Transformer-owned state, published on every change | [State](dataholder.md) |
 | `on<T> { }`, `accepts<T>()`, `awaitSignal<T>()` | Handles messages and waits for the next one | [Handlers](handlers.md) |
 | `answer(query) { }`, `handle(command) { }` | Serves a feature's queries and commands | [Contracts](contracts.md) |
 | `emit`, `publish(effect)`, `publish(effect, to = …)`, `Cart.summary()`, `Cart.clear()` | What a handler can do | [Transformer Communication](transformer_communication.md) |
 | `onError { }`, `onCleared { }` | Error and lifecycle callbacks | [Transformer](transformer.md) |
 | `scope.router(name, transformers…) { }`, `global()` | A router that lives as long as its scope, optionally joined to other routers | [Router](router.md) |
-| `router.process(message)`, `router.state(handle, initial)`, `router.stream(handle)` | Sends input and observes output | [Router](router.md) |
+| `router.process(message)`, `router.state(handle)`, `router.stream(handle)` | Sends input and observes output, wherever the state's owner is | [Router](router.md) |
 
 ## Testing Module: `transmission-test`
 
@@ -34,7 +34,7 @@ See [Testing](testing.md).
 2. Build its transformer with `transformer(Contracts) { }`: `state(...)`, `on<T>` handlers, `answer` and `handle`.
 3. In a ViewModel, create a router with `viewModelScope.router(name, transformers…)`. Call `global()` if it must
    reach other routers.
-4. Send input with `router.process(signal)`, and observe state with `router.state(handle, initial)`.
+4. Send input with `router.process(signal)`, and observe state with `router.state(handle)`.
 5. Test the transformer with `transformer.test { send(...); awaitState(...) }`.
 
 ## Deprecated

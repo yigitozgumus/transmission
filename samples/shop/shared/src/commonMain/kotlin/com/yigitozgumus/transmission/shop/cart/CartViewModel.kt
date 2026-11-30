@@ -8,7 +8,7 @@ import com.yigitozgumus.transmission.transformer.Transformer
 class CartViewModel(cart: Transformer, promotions: Transformer) :
     InspectedViewModel("cart-router", global = true, cart, promotions) {
 
-    val state = router.state(Cart.state, CartState())
+    val state = router.state(Cart.state)
 
     fun increase(productId: String) = send(CartSignal.ChangeQuantity(productId, +1))
     fun decrease(productId: String) = send(CartSignal.ChangeQuantity(productId, -1))

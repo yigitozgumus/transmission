@@ -7,7 +7,7 @@ import com.yigitozgumus.transmission.transformer.Transformer
 
 class CatalogViewModel(catalog: Transformer) : InspectedViewModel("catalog-router", global = true, catalog) {
 
-    val state = router.state(Catalog.state, CatalogState())
+    val state = router.state(Catalog.state)
 
     init {
         send(CatalogSignal.Load)

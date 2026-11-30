@@ -136,7 +136,7 @@ fun `catalog and cart cooperate across routers`() = runTest(dispatcher) {
     val cart = backgroundScope.router("cart", cartTransformer(dispatcher), promotionTransformer(dispatcher)) {
         global(); addDispatcher(dispatcher)
     }
-    val cartState = cart.state(Cart.state, CartState())
+    val cartState = cart.state(Cart.state)
 
     catalog.process(CatalogSignal.Load)
     catalog.process(CatalogSignal.AddToCart("espresso"))

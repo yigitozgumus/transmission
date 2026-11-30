@@ -8,7 +8,7 @@ router accepts.
 
 ```kotlin
 fun cartTransformer() = transformer(Cart) {
-    val cart = state(Cart.state, CartState())                  // published on every change
+    val cart = state(Cart.state)                  // published on every change
 
     on<CartEffect.AddItem> { effect ->
         val product = Catalog.productById(effect.productId) ?: return@on   // query another transformer
@@ -26,7 +26,7 @@ fun cartTransformer() = transformer(Cart) {
 | Builder function | Purpose |
 | --- | --- |
 | `transformer(name) { }` / `transformer(contracts) { }` | Creates the transformer; with a `Contracts` object, others can target it with `publish(effect, to = Cart)` |
-| `state(handle, initial)` | State published as `handle`; a `StateFlow` you assign or `update` |
+| `state(handle)` | State published as `handle`, starting from its declared initial value; a `StateFlow` you assign or `update` |
 | `on<T> { }` | Handles a signal or effect of type `T`; several handlers for one type all run, in order |
 | `accepts<T>()` | Routes `T` here without a handler, for `awaitSignal` |
 | `answer(query) { }` | Serves a query; runs in the caller's coroutine, so read state only |
@@ -44,7 +44,7 @@ The shop's checkout is one handler that reads top to bottom. It waits for each o
 
 ```kotlin
 fun checkoutTransformer(paymentGateway: PaymentGateway) = transformer(Checkout) {
-    val state = state(Checkout.state, CheckoutState())
+    val state = state(Checkout.state)
     fun cancelled() { state.value = CheckoutState(message = "Checkout cancelled.") }
 
     accepts<CheckoutSignal.SubmitAddress>()
@@ -145,7 +145,7 @@ and classic transformers can share a router while you migrate.
 | --- | --- |
 | `class CartTransformer : Transformer(identity)` | `fun cartTransformer() = transformer(Cart) { }` |
 | `configure { onSignal<T> { } }` | `on<T> { }` |
-| `dataHolder(initial, contract)` | `state(handle, initial)` |
+| `dataHolder(initial, contract)` | `state(handle)`, with the initial value on the handle |
 | `computation(contract) { }`, `execution(contract) { }` | `answer(query) { }`, `handle(command) { }` |
 | `override fun onError(...)`, `onCleared()` | `onError { }`, `onCleared { }` |
 | `pauseOn` / `validate` | `awaitSignal<T>()` |

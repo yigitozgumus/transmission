@@ -7,11 +7,11 @@ is a `StateFlow` whose every change is published to observers and readable by ot
 
 ```kotlin
 object Cart : Contracts() {
-    val state by state<CartState>()
+    val state by state(CartState())
 }
 
 fun cartTransformer() = transformer(Cart) {
-    val cart = state(Cart.state, CartState())
+    val cart = state(Cart.state)
 
     on<CartSignal.RemovePromo> { cart.update { it.copy(promo = null) } }
     handle(Cart.clear) { cart.value = CartState() }
@@ -20,8 +20,10 @@ fun cartTransformer() = transformer(Cart) {
 
 - **Assign or update:** `cart.value = …` or `cart.update { … }`. Each change is published; assigning an equal value
   publishes nothing.
-- **Initial value:** published when the transformer joins a router, before any message is handled.
-- **Readers:** other transformers call `Cart.state()`; UI code uses `router.state(Cart.state, CartState())`, which
+- **Initial value:** declared once, on the handle: `val state by state(CartState())`. The owner starts from it
+  (`state(Cart.state, other)` overrides it), and observers hold it until the owner has published. It is published
+  when the transformer joins a router, before any message is handled.
+- **Readers:** other transformers call `Cart.state()`; UI code uses `router.state(Cart.state)`, which
   starts from the current value.
 - **Without a handle:** `state(initial)` publishes by type only, for state nobody reads by name.
 - **Concurrency:** change state only from this transformer's handlers and commands, which never run concurrently.
@@ -32,7 +34,7 @@ fun cartTransformer() = transformer(Cart) {
 | --- | --- | --- |
 | The owning transformer | `cart.value` | The current value |
 | Another transformer's handler | `Cart.state()` | The owner's current value, from this router or a global one |
-| UI code | `router.state(Cart.state, CartState())` | A `StateFlow` that starts from the current value and follows every change |
+| UI code | `router.state(Cart.state)` | A `StateFlow` that starts from the current value and follows every change |
 | UI code, changes only | `router.stream(Cart.state)` | Every value published from now on |
 | A test | `awaitState(Cart.state)` | The value once everything sent so far has been handled |
 
@@ -51,7 +53,7 @@ fun cartTransformer() = transformer(Cart) {
 ```kotlin
 fun catalogTransformer(repository: ProductRepository) = transformer(Catalog) {
     var allProducts: List<Product> = emptyList()           // private, never published
-    val state = state(Catalog.state, CatalogState())        // published
+    val state = state(Catalog.state)        // published
 
     on<CatalogSignal.Load> {
         state.update { it.copy(loading = true) }
@@ -73,10 +75,10 @@ Classic transformers create state with `dataHolder(initialValue, contract)`. Tha
 
 | Classic (deprecated) | Builder |
 | --- | --- |
-| `Contract.dataHolder<T>()` | `val state by state<T>()` in a `Contracts` object |
-| `dataHolder(initial, contract)` | `state(handle, initial)` |
+| `Contract.dataHolder<T>()` | `val state by state(initial)` in a `Contracts` object |
+| `dataHolder(initial, contract)` | `state(handle)`, with the initial value on the handle |
 | `holder.update { }`, `holder.getValue()` | `state.update { }`, `state.value` |
 | `getData(contract)` in another transformer | `Cart.state()` |
-| `streamDataAsState(contract, ...)` | `router.state(handle, initial)` |
+| `streamDataAsState(contract, ...)` | `router.state(handle)` |
 
 The old reference is kept in [Classic API: DataHolder](classic/dataholder.md).

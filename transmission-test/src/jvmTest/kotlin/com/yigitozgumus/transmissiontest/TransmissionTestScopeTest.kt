@@ -20,7 +20,7 @@ class TransmissionTestScopeTest {
     data object Other : Transmission.Effect
 
     object Counter : Contracts() {
-        val count by state<Count>()
+        val count by state(Count(0))
         val limit by query<Int>()
         val reset by command()
     }
@@ -28,7 +28,7 @@ class TransmissionTestScopeTest {
     private val dispatcher = StandardTestDispatcher()
 
     private fun counter() = transformer(Counter, dispatcher) {
-        val count = state(Counter.count, Count(0))
+        val count = state(Counter.count)
         accepts<Confirm>()
         on<Add> { signal ->
             val limit = Counter.limit()

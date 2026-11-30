@@ -8,7 +8,7 @@ import com.yigitozgumus.transmission.transformer.Transformer
 
 class CheckoutViewModel(checkout: Transformer) : InspectedViewModel("checkout-router", global = true, checkout) {
 
-    val state = router.state(Checkout.state, CheckoutState())
+    val state = router.state(Checkout.state)
 
     fun start() = send(CheckoutSignal.Start)
     fun submitAddress(address: Address) = send(CheckoutSignal.SubmitAddress(address))

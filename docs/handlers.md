@@ -7,7 +7,7 @@ effect of type `T`; handlers of one transformer run one at a time, in arrival or
 
 ```kotlin
 fun cartTransformer() = transformer(Cart) {
-    val cart = state(Cart.state, CartState())
+    val cart = state(Cart.state)
 
     on<CartEffect.AddItem> { effect ->                 // an effect from another transformer or router
         val product = Catalog.productById(effect.productId) ?: return@on

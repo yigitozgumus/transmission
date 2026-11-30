@@ -9,7 +9,7 @@ observers. Create it from a coroutine scope so it lives exactly as long as the s
 class CartViewModel(cart: Transformer, promotions: Transformer) : ViewModel() {
     private val router = viewModelScope.router("cart-router", cart, promotions) { global() }
 
-    val state: StateFlow<CartState> = router.state(Cart.state, CartState())
+    val state: StateFlow<CartState> = router.state(Cart.state)
 
     fun applyPromo(code: String) = router.process(CartSignal.ApplyPromo(code))
 }
@@ -26,7 +26,7 @@ class CartViewModel(cart: Transformer, promotions: Transformer) : ViewModel() {
 | You want to | Write |
 | --- | --- |
 | Send a signal or effect | `router.process(message)` (in caller order; buffered until the router is ready) |
-| Follow a feature's state | `router.state(handle, initial)`: a `StateFlow` starting from the current value |
+| Follow a feature's state | `router.state(handle)`: a `StateFlow` starting from the current value, wherever the owner is |
 | Every new value of a state | `router.stream(handle)` |
 | Data or effects by type | `router.streamData<T>()`, `router.streamEffect<T>()` |
 | Query from outside a transformer | `router.queryHelper.compute(handle.contract)` |
@@ -73,6 +73,9 @@ it.
 - **Effects:** a broadcast `publish(effect)` reaches matching handlers in its own router and in every other global
   router. A targeted `publish(effect, to = Cart)` reaches only the owner of `Cart`, in this router or another global one.
 - **Queries, state reads and commands:** resolved in the caller's router first, then in the global routers.
+- **Observed state:** `router.state(Cart.state)` follows the owner of `Cart.state` in this router or another global
+  one, and picks it up if that router is created later. Until then it holds the handle's initial value. An isolated
+  router only sees its own transformers' state.
 - **Duplicates:** if two global routers serve the same handle, the first registered wins, unless
   `validateGlobalContracts()` is on.
 
@@ -86,7 +89,7 @@ cancel yourself:
 class CartController(cart: Transformer) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val router = scope.router("cart", cart)
-    val state = router.state(Cart.state, CartState())
+    val state = router.state(Cart.state)
     fun close() = scope.cancel()
 }
 ```
@@ -101,7 +104,7 @@ deprecated. They keep working in 2.x.
 | `TransmissionRouter { addTransformerSet(...) }` + `router.clear()` | `scope.router(name, transformers…)` |
 | `registerToGlobalRouter()` | `global()` |
 | `class MyViewModel : RouterViewModel(transformers)` | `class MyViewModel : ViewModel()` with `viewModelScope.router(...)` |
-| `streamDataAsState(contract, scope, initial)` | `router.state(handle, initial)` |
+| `streamDataAsState(contract, scope, initial)` | `router.state(handle)` |
 | `streamData(contract)` | `router.stream(handle)` |
 
 The old reference, including `RouterViewModel`, is kept in

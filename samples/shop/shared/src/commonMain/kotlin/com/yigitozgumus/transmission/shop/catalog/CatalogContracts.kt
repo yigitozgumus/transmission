@@ -21,7 +21,7 @@ data class CatalogState(
 
 /** What the catalog offers to other transformers, in this router or any other globally registered router. */
 object Catalog : Contracts() {
-    val state by state<CatalogState>()
+    val state by state(CatalogState())
 
     /** Cached per product id: the cart resolves prices through it from another router. */
     val productById by queryWith<String, Product?>(cached = true)

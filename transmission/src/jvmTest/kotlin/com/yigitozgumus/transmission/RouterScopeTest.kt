@@ -3,6 +3,8 @@ package com.yigitozgumus.transmission
 import com.yigitozgumus.transmission.router.GlobalTransmissionRouter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -19,11 +21,11 @@ class RouterScopeTest {
     data class Add(val amount: Int) : Transmission.Signal
 
     object Counter : Contracts() {
-        val count by state<Count>()
+        val count by state(Count(0))
     }
 
-    private fun counter() = transformer(Counter) {
-        val count = state(Counter.count, Count(0))
+    private fun counter(start: Count = Counter.count.initial) = transformer(Counter) {
+        val count = state(Counter.count, start)
         on<Add> { signal -> count.update { Count(it.value + signal.amount) } }
     }
 
@@ -31,14 +33,72 @@ class RouterScopeTest {
     fun tearDown() = GlobalTransmissionRouter.clear()
 
     @Test
-    fun `router state starts from the holder and follows updates`() = runBlocking {
+    fun `router state starts from the handle's initial value, then the holder's, and follows updates`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val router = scope.router("counter", counter())
-        val state = router.state(Counter.count, Count(-1))
+        val router = scope.router("counter", counter(start = Count(10)))
+        val state = router.state(Counter.count)
 
-        assertEquals(Count(0), withTimeout(5_000) { state.first { it.value >= 0 } })
+        assertEquals(Count(10), withTimeout(5_000) { state.first { it.value == 10 } })
         router.process(Add(4))
-        assertEquals(Count(4), withTimeout(5_000) { state.first { it.value == 4 } })
+        assertEquals(Count(14), withTimeout(5_000) { state.first { it.value == 14 } })
+        scope.cancel()
+    }
+
+    @Test
+    fun `router state follows an owner in another global router`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ownerRouter = scope.router("counter", counter()) { global() }
+        val viewerRouter = scope.router("viewer", transformer("viewer") {}) { global() }
+        val state = viewerRouter.state(Counter.count)
+
+        ownerRouter.process(Add(3))
+
+        assertEquals(Count(3), withTimeout(5_000) { state.first { it.value == 3 } })
+        scope.cancel()
+    }
+
+    @Test
+    fun `router state picks up an owner whose router is created later`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val viewerRouter = scope.router("viewer", transformer("viewer") {}) { global() }
+        val state = viewerRouter.state(Counter.count)
+        assertEquals(Count(0), state.value)
+
+        val ownerRouter = scope.router("counter", counter(start = Count(7))) { global() }
+        assertEquals(Count(7), withTimeout(5_000) { state.first { it.value == 7 } })
+        ownerRouter.process(Add(1))
+        assertEquals(Count(8), withTimeout(5_000) { state.first { it.value == 8 } })
+        scope.cancel()
+    }
+
+    @Test
+    fun `router stream follows an owner in another global router`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ownerRouter = scope.router("counter", counter()) { global() }
+        val viewerRouter = scope.router("viewer", transformer("viewer") {}) { global() }
+        val next = scope.async { viewerRouter.stream(Counter.count).first { it.value == 5 } }
+        withTimeout(5_000) { ownerRouter.isInitialized.first { it }; viewerRouter.isInitialized.first { it } }
+        // Give the stream time to subscribe to the owner before the update.
+        delay(100)
+
+        ownerRouter.process(Add(5))
+
+        assertEquals(Count(5), withTimeout(5_000) { next.await() })
+        scope.cancel()
+    }
+
+    @Test
+    fun `an isolated router does not see state owned elsewhere`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ownerRouter = scope.router("counter", counter()) { global() }
+        val isolated = scope.router("isolated", transformer("viewer") {})
+        val state = isolated.state(Counter.count)
+
+        ownerRouter.process(Add(9))
+        withTimeout(5_000) { ownerRouter.state(Counter.count).first { it.value == 9 } }
+        delay(100)
+
+        assertEquals(Count(0), state.value)
         scope.cancel()
     }
 
@@ -65,7 +125,7 @@ class RouterScopeTest {
         val callerRouter = scope.router("caller", transformer("caller") { on<Read> { seen.complete(Counter.count()) } }) {
             global()
         }
-        val state = counterRouter.state(Counter.count, Count(-1))
+        val state = counterRouter.state(Counter.count)
         counterRouter.process(Add(2))
         withTimeout(5_000) { state.first { it.value == 2 } }
 

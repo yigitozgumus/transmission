@@ -1,6 +1,5 @@
 package com.yigitozgumus.transmission
 
-import com.yigitozgumus.transmission.router.Capacity
 import com.yigitozgumus.transmission.router.TransmissionEnvelope
 import com.yigitozgumus.transmission.transformer.Transformer
 import com.yigitozgumus.transmission.transformer.dataholder.PublishesInitialValue
@@ -25,7 +24,7 @@ annotation class TransmissionDsl
  *
  * ```kotlin
  * fun counter() = transformer("counter") {
- *     val count = state(Counter.count, Count(0))
+ *     val count = state(Counter.count)
  *     on<Increment> { count.update { Count(it.value + 1) } }
  * }
  * ```
@@ -35,9 +34,8 @@ annotation class TransmissionDsl
 fun transformer(
     name: String,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    capacity: Capacity = Capacity.Default,
     block: TransformerBuilder.() -> Unit,
-): Transformer = buildTransformer(Contract.identity(name), dispatcher, capacity, block)
+): Transformer = buildTransformer(Contract.identity(name), dispatcher, block)
 
 /**
  * Builds the transformer that owns [contracts]. Other transformers can address it with
@@ -46,17 +44,15 @@ fun transformer(
 fun transformer(
     contracts: Contracts,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    capacity: Capacity = Capacity.Default,
     block: TransformerBuilder.() -> Unit,
-): Transformer = buildTransformer(contracts.identity, dispatcher, capacity, block)
+): Transformer = buildTransformer(contracts.identity, dispatcher, block)
 
 private fun buildTransformer(
     identity: Contract.Identity,
     dispatcher: CoroutineDispatcher,
-    capacity: Capacity,
     block: TransformerBuilder.() -> Unit,
 ): Transformer {
-    val transformer = Transformer(identity, dispatcher, capacity)
+    val transformer = Transformer(identity, dispatcher)
     TransformerBuilder(transformer).block()
     return transformer
 }
@@ -70,10 +66,11 @@ class TransformerBuilder internal constructor(
     internal val scope: TransmissionScope = TransmissionScopeImpl(transformer)
 
     /**
-     * State published as [handle]: every change reaches observers and other transformers can read it. The returned
-     * [TransformerState] is a [StateFlow] whose value you assign or [TransformerState.update].
+     * State published as [handle], starting from the handle's initial value unless [initial] overrides it. Every
+     * change reaches observers and other transformers can read it. The returned [TransformerState] is a [StateFlow]
+     * whose value you assign or [TransformerState.update].
      */
-    fun <T : Transmission.Data?> state(handle: StateHandle<T>, initial: T): TransformerState<T> =
+    fun <T : Transmission.Data?> state(handle: StateHandle<T>, initial: T = handle.initial): TransformerState<T> =
         TransformerState(transformer, handle.contract, initial)
 
     /** Published state without a handle: observers receive it by type. */

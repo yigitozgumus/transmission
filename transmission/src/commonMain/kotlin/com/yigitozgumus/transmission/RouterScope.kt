@@ -1,10 +1,20 @@
 package com.yigitozgumus.transmission
 
+import com.yigitozgumus.transmission.router.GlobalTransmissionRouter
+import com.yigitozgumus.transmission.router.QueryManager
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.flow.stateIn
+
 import com.yigitozgumus.transmission.router.TransmissionRouter
 import com.yigitozgumus.transmission.router.builder.TransmissionRouter
 import com.yigitozgumus.transmission.router.builder.TransmissionRouterBuilderScope
-import com.yigitozgumus.transmission.router.streamData
-import com.yigitozgumus.transmission.router.streamDataAsState
 import com.yigitozgumus.transmission.transformer.Transformer
 import com.yigitozgumus.transmission.transformer.request.Contract
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
  * ```kotlin
  * class CartViewModel(cart: Transformer) : ViewModel() {
  *     private val router = viewModelScope.router("cart", cart) { global() }
- *     val state = router.state(Cart.state, CartState())
+ *     val state = router.state(Cart.state)
  *     fun applyPromo(code: String) = router.process(CartSignal.ApplyPromo(code))
  * }
  * ```
@@ -50,11 +60,40 @@ fun CoroutineScope.router(
 fun TransmissionRouterBuilderScope.global() = registerToGlobalRouter(true)
 
 /**
- * The state published as [handle], starting from [initial] and then from the holder's current value. Shared for the
- * router's lifetime, so every value is kept even while nobody collects.
+ * The state published as [handle], wherever its owner is: in this router, or in another router that joined the global
+ * router (when this one did too). Starts from the handle's initial value, then follows the owner's current value and
+ * every change. If the owner isn't loaded yet, or its router joins later, the state picks it up once it is.
+ *
+ * Shared for the router's lifetime, so every value is kept even while nobody collects.
  */
-fun <T : Transmission.Data?> TransmissionRouter.state(handle: StateHandle<T>, initial: T): StateFlow<T> =
-    streamDataAsState(handle.contract, routerScope, initial, SharingStarted.Eagerly)
+fun <T : Transmission.Data?> TransmissionRouter.state(handle: StateHandle<T>): StateFlow<T> =
+    holderValues(handle.contract, seedWithCurrent = true).stateIn(routerScope, SharingStarted.Eagerly, handle.initial)
 
-/** Every value published as [handle], from now on. */
-fun <T : Transmission.Data> TransmissionRouter.stream(handle: StateHandle<T>): Flow<T> = streamData(handle.contract)
+/** Every value published as [handle] from now on, wherever its owner is (see [state]). */
+fun <T : Transmission.Data> TransmissionRouter.stream(handle: StateHandle<T>): Flow<T> =
+    holderValues(handle.contract, seedWithCurrent = false)
+
+/** The router that owns [contract]: this one, or a global router when this one is global; null if none yet. */
+private fun TransmissionRouter.ownerOf(contract: Contract.DataHolder<*>): TransmissionRouter? = when {
+    canResolve(QueryManager.Kind.DataHolder, contract.key) -> this
+    registerToGlobalRouter -> GlobalTransmissionRouter.resolverFor(this, QueryManager.Kind.DataHolder, contract.key)
+    else -> null
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@Suppress("UNCHECKED_CAST")
+private fun <T : Transmission.Data?> TransmissionRouter.holderValues(
+    contract: Contract.DataHolder<T>,
+    seedWithCurrent: Boolean,
+): Flow<T> =
+    combine(isInitialized, GlobalTransmissionRouter.changes) { _, _ -> ownerOf(contract) }
+        .distinctUntilChanged { old, new -> old === new }
+        .flatMapLatest { owner ->
+            if (owner == null) return@flatMapLatest emptyFlow()
+            owner.dataEnvelopeStream
+                // Seed with the holder's current value once subscribed, so a value published before this flow
+                // started (such as the holder's initial value) is not missed. Later updates follow in publish order.
+                .onSubscription { if (seedWithCurrent) owner.currentDataHolderEnvelope(contract)?.let { emit(it) } }
+                .filter { it.dataHolder == contract }
+                .map { it.payload as T }
+        }

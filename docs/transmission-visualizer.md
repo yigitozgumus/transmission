@@ -56,21 +56,16 @@ sealed interface CounterSignal : Transmission.Signal {
     data object Decrement : CounterSignal    // ← Gutter icon appears here
 }
 
-// Your Transformer (classic API)
-class CounterTransformer : Transformer() {
-    init {
-        configure {
-            onSignal<CounterSignal.Increment> { /* … */ }    // ← Shows up in flow analysis
-            onSignal<CounterSignal.Decrement> { /* … */ }    // ← Shows up in flow analysis
-        }
-    }
+// Your Transformer
+fun counterTransformer() = transformer(Counter) {
+    val count = state(Counter.count)
+    on<CounterSignal.Increment> { count.update { Count(it.value + 1) } }    // ← Shows up in flow analysis
+    on<CounterSignal.Decrement> { count.update { Count(it.value - 1) } }    // ← Shows up in flow analysis
 }
 ```
 
-!!! warning "Builder API not detected yet"
-    The plugin finds handlers by the classic names `onSignal` and `onEffect`, and producers by `send` and
-    `publish`. It doesn't yet detect the builder API's `on<T>` handlers or `emit`, so transformers built with
-    `transformer { }` show only their `publish` calls.
+`on<T>`, `accepts<T>()` and `awaitSignal<T>()` count as handlers, and `emit` and `publish` as producers. Classic
+transformers' `onSignal`, `onEffect` and `send` are detected as well.
 
 When you click the gutter icon next to `CounterSignal.Increment`, the visualizer will show:
 
@@ -79,7 +74,7 @@ Signal: Increment
 ├── Creation
 │   └── CounterSignal.kt:3 (Increment definition)
 ├── Processing  
-│   └── CounterTransformer.kt:8 (onSignal<Increment> handler)
+│   └── CounterTransformer.kt:8 (on<Increment> handler)
 └── Consumption
     └── MainActivity.kt:45 (router.process(Increment) call)
 ```
@@ -90,8 +85,8 @@ The visualizer supports these patterns:
 
 - ✅ **Signals**: `Transmission.Signal` implementations
 - ✅ **Effects**: `Transmission.Effect` implementations
-- ✅ **Signal Handlers**: `onSignal<T>` calls in transformers
-- ✅ **Effect Handlers**: `onEffect<T>` calls in transformers
+- ✅ **Handlers**: `on<T>`, `accepts<T>()`, `awaitSignal<T>()`, and classic `onSignal<T>` / `onEffect<T>`
+- ✅ **Producers**: `emit`, `publish`, and classic `send`
 - ✅ **Router Processing**: `router.process()` calls
 - ✅ **Transformer Communication**: Inter-transformer signal/effect flows
 
@@ -99,7 +94,7 @@ The visualizer supports these patterns:
 
 - **IDE**: IntelliJ IDEA 2024.3+ or Android Studio Hedgehog+
 - **Kotlin Plugin**: Latest version recommended
-- **Transmission Library**: any version; see the note above for the builder API
+- **Transmission Library**: any version
 
 ## Configuration
 

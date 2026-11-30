@@ -18,7 +18,7 @@ fun catalogTransformer(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) = transformer(Catalog, dispatcher) {
     var allProducts: List<Product> = emptyList()
-    val state = state(Catalog.state, CatalogState())
+    val state = state(Catalog.state)
 
     fun CatalogState.filtered(): CatalogState {
         val terms = query.trim().lowercase()

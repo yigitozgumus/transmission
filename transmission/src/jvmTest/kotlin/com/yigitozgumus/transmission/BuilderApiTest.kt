@@ -36,7 +36,7 @@ class BuilderApiTest {
     data object Start : Transmission.Signal
 
     object Counter : Contracts() {
-        val count by state<Count>()
+        val count by state(Count(0))
         val total by query<Int>()
         val doubled by queryWith<Int, Int>()
         val reset by command()
@@ -62,7 +62,7 @@ class BuilderApiTest {
     private suspend fun TransmissionRouter.ready() = withTimeout(5_000) { isInitialized.first { it } }
 
     private fun counter() = transformer(Counter) {
-        val count = state(Counter.count, Count(0))
+        val count = state(Counter.count)
         on<Add> { signal -> count.update { Count(it.value + signal.amount) } }
         on<Bonus> { effect -> count.update { Count(it.value + effect.amount) } }
         answer(Counter.total) { count.value.value }

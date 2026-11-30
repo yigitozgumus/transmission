@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtTypeArgumentList
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
@@ -51,12 +52,12 @@ class ContextAnalyzer {
         return when (calleeExpression) {
             is KtNameReferenceExpression -> {
                 val referencedName = calleeExpression.getReferencedName()
-                referencedName == "publish" || referencedName == "send"
+                referencedName in PUBLISHERS
             }
 
             is KtDotQualifiedExpression -> {
                 val selectorExpression = calleeExpression.selectorExpression
-                selectorExpression?.text == "publish" || selectorExpression?.text == "send"
+                selectorExpression?.text in PUBLISHERS
             }
 
             else -> false
@@ -64,11 +65,23 @@ class ContextAnalyzer {
     }
 
     private fun isProcessingContext(element: PsiElement): Boolean {
+        // A type argument of a handler call: on<T> { }, onSignal<T> { }, accepts<T>(), awaitSignal<T>().
+        val typeArgumentCall = element.parents.filterIsInstance<KtTypeArgumentList>().firstOrNull()?.parent as? KtCallExpression
+        if (typeArgumentCall?.calleeExpression?.text in HANDLERS) return true
+
         val lambdaExpression = element.parents.filterIsInstance<KtLambdaExpression>().firstOrNull()
         val callExpression = lambdaExpression?.parent?.parent as? KtCallExpression ?: return false
         val calleeText = callExpression.calleeExpression?.text
 
-        return calleeText == "onSignal" || calleeText == "onEffect"
+        return calleeText in HANDLERS
+    }
+
+    private companion object {
+        /** Calls that send a transmission: classic send / publish, and the builder's emit. */
+        val PUBLISHERS = setOf("publish", "send", "emit")
+
+        /** Calls that receive a transmission: classic onSignal / onEffect, and the builder's on, accepts, awaitSignal. */
+        val HANDLERS = setOf("onSignal", "onEffect", "on", "accepts", "awaitSignal")
     }
 
     private fun isConsumptionContext(element: PsiElement): Boolean {

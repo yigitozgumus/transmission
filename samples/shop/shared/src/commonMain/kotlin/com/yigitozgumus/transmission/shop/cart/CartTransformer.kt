@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
  * - checkout, in a third router, reads [Cart.summary] and runs [Cart.clear].
  */
 fun cartTransformer(dispatcher: CoroutineDispatcher = Dispatchers.Default) = transformer(Cart, dispatcher) {
-    val cart = state(Cart.state, CartState())
+    val cart = state(Cart.state)
 
     on<CartEffect.AddItem> { effect ->
         val product = Catalog.productById(effect.productId) ?: return@on

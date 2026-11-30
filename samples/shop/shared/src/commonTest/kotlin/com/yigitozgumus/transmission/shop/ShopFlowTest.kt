@@ -46,8 +46,8 @@ class ShopFlowTest {
         val checkout = backgroundScope.router("checkout", checkoutTransformer(FakePaymentGateway(), dispatcher)) {
             global(); addDispatcher(dispatcher)
         }
-        val cartState = cart.state(Cart.state, CartState())
-        val checkoutState = checkout.state(Checkout.state, CheckoutState())
+        val cartState = cart.state(Cart.state)
+        val checkoutState = checkout.state(Checkout.state)
 
         catalog.process(CatalogSignal.Load)
         catalog.process(CatalogSignal.AddToCart("espresso"))
@@ -75,7 +75,7 @@ class ShopFlowTest {
             global(); addDispatcher(dispatcher)
         }
         val lab = backgroundScope.router("lab", counterTransformer(dispatcher)) { addDispatcher(dispatcher) }
-        val cartState = cart.state(Cart.state, CartState())
+        val cartState = cart.state(Cart.state)
 
         lab.process(CartEffect.AddItem("espresso"))
         advanceUntilIdle()

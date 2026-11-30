@@ -59,6 +59,8 @@ fun Transformer.configure(scope: TransformerConfigurationScope.() -> Unit): Tran
  *
  * New code should use the builder: `transformer(name) { }` or `transformer(contracts) { }` in
  * `com.yigitozgumus.transmission`, with `on<T>`, `state(...)`, `answer` and `handle`.
+ *
+ * @param capacity Ignored; kept for source compatibility. Set buffer sizes on the router with `setCapacity`.
  */
 fun transformer(
     identity: Contract.Identity = Contract.identity(),

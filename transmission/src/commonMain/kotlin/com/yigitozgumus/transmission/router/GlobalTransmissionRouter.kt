@@ -2,6 +2,8 @@ package com.yigitozgumus.transmission.router
 
 import com.yigitozgumus.transmission.Transmission
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
@@ -13,6 +15,12 @@ import kotlinx.coroutines.flow.update
 object GlobalTransmissionRouter {
 
     private val routers = MutableStateFlow<Map<String, TransmissionRouter>>(emptyMap())
+
+    /** Changes whenever a router registers, unregisters or finishes initializing, so owners can be looked up again. */
+    private val _changes = MutableStateFlow(0L)
+    internal val changes: StateFlow<Long> = _changes.asStateFlow()
+
+    internal fun notifyChanged() = _changes.update { it + 1 }
 
     internal val registeredRouterCount: Int
         get() = routers.value.size
@@ -28,6 +36,7 @@ object GlobalTransmissionRouter {
             }
             current + (router.routerName to router)
         }
+        notifyChanged()
     }
 
     internal fun unregister(router: TransmissionRouter) {
@@ -38,6 +47,7 @@ object GlobalTransmissionRouter {
                 current
             }
         }
+        notifyChanged()
     }
 
     internal fun publishEffect(

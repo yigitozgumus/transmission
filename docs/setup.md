@@ -98,7 +98,7 @@ A ViewModel creates its router from `viewModelScope`, so the router and its tran
 class CartViewModel(cart: Transformer, promotions: Transformer) : ViewModel() {
     private val router = viewModelScope.router("cart-router", cart, promotions) { global() }
 
-    val state: StateFlow<CartState> = router.state(Cart.state, CartState())
+    val state: StateFlow<CartState> = router.state(Cart.state)
 
     fun applyPromo(code: String) = router.process(CartSignal.ApplyPromo(code))
 }
@@ -134,7 +134,7 @@ fun initKoin() = startKoin { modules(dataModule, viewModelModule) }
 @HiltViewModel
 class CheckoutViewModel @Inject constructor(paymentGateway: PaymentGateway) : ViewModel() {
     private val router = viewModelScope.router("checkout-router", checkoutTransformer(paymentGateway)) { global() }
-    val state = router.state(Checkout.state, CheckoutState())
+    val state = router.state(Checkout.state)
     fun start() = router.process(CheckoutSignal.Start)
 }
 ```

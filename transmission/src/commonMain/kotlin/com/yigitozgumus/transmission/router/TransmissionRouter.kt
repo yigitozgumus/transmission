@@ -81,7 +81,7 @@ class TransmissionRouter internal constructor(
     internal val autoInitialization: Boolean = true,
     internal val capacity: Capacity = Capacity.Default,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val registerToGlobalRouter: Boolean = false,
+    internal val registerToGlobalRouter: Boolean = false,
     private val validateGlobalContracts: Boolean = false,
     private val transmissionIdResolvers: List<TransmissionIdResolver> = emptyList(),
 ) : StreamOwner {
@@ -319,6 +319,7 @@ class TransmissionRouter internal constructor(
         }
         startIngress()
         _isInitialized.update { true }
+        if (registerToGlobalRouter) GlobalTransmissionRouter.notifyChanged()
     }
 
     private fun buildRoutingIndexes(transformerSet: Set<Transformer>) {

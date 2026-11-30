@@ -46,13 +46,13 @@ Each feature declares its state, queries and commands in a `Contracts` object an
 
 ```kotlin
 object Cart : Contracts() {
-    val state by state<CartState>()
+    val state by state(CartState())
     val summary by query<CartState>()
     val clear by command()
 }
 
 fun cartTransformer() = transformer(Cart) {
-    val cart = state(Cart.state, CartState())
+    val cart = state(Cart.state)
 
     on<CartEffect.AddItem> { effect ->
         val product = Catalog.productById(effect.productId) ?: return@on   // a query to the catalog router
@@ -71,7 +71,7 @@ Each screen's ViewModel is a plain `ViewModel` that owns a router tied to `viewM
 class CartViewModel(cart: Transformer, promotions: Transformer) : ViewModel() {
     private val router = viewModelScope.router("cart-router", cart, promotions) { global() }
 
-    val state = router.state(Cart.state, CartState())
+    val state = router.state(Cart.state)
     fun applyPromo(code: String) = router.process(CartSignal.ApplyPromo(code))
 }
 ```

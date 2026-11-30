@@ -12,7 +12,7 @@ steps and a review of the behaviour changes below.
 | `com.trendyol:transmission-test` | `com.yigitozgumus:transmission-test` |
 
 ```kotlin
-implementation("com.yigitozgumus:transmission:2.0.0-beta01")
+implementation("com.yigitozgumus:transmission:2.0.0-beta02")
 ```
 
 ## 2. Update the imports

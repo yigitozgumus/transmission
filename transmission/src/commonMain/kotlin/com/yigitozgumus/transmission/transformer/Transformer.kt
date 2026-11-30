@@ -52,7 +52,8 @@ import kotlin.time.Duration
  * 
  * @param identity Unique identifier for this transformer instance. Used for targeted communication.
  * @param dispatcher Coroutine dispatcher for this transformer's operations. Defaults to [Dispatchers.Default].
- * @param capacity Buffer capacity for internal channels. Affects memory usage and backpressure handling.
+ * @param capacity Ignored; kept for source compatibility. A transformer's mailbox is unbounded so that `send`,
+ * `publish` and executions never suspend. Set buffer sizes on the router with `setCapacity`.
  * 
  * Example implementation:
  * ```kotlin
@@ -83,7 +84,7 @@ import kotlin.time.Duration
 open class Transformer(
     identity: Contract.Identity = Contract.identity(),
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val capacity: Capacity = Capacity.Default
+    @Suppress("UNUSED_PARAMETER") capacity: Capacity = Capacity.Default
 ) {
 
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->

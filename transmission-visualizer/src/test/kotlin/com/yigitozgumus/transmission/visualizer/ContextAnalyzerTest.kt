@@ -507,4 +507,60 @@ class ContextAnalyzerTest : BasePlatformTestCase() {
     }
 
     //endregion
+
+    //region BUILDER API
+
+    private val builderCode = """
+        import com.yigitozgumus.transmission.Transmission
+
+        sealed interface CheckoutSignal : Transmission.Signal {
+            data object Start : CheckoutSignal
+            data class SubmitAddress(val address: String) : CheckoutSignal
+            data object Cancel : CheckoutSignal
+        }
+        data class OrderPlaced(val id: String) : Transmission.Effect
+        data class CheckoutState(val step: Int) : Transmission.Data
+
+        fun checkoutTransformer() = transformer(Checkout) {
+            accepts<CheckoutSignal.SubmitAddress>()
+            on<CheckoutSignal.Start> {
+                val address = awaitSignal<CheckoutSignal.SubmitAddress>(cancelOn = CheckoutSignal.Cancel::class)
+                emit(CheckoutState(step = 1))
+                publish(OrderPlaced("1"), to = Cart)
+            }
+        }
+    """.trimIndent()
+
+    private fun contextOf(name: String, condition: (org.jetbrains.kotlin.psi.KtNameReferenceExpression) -> Boolean = { true }): UsageContext {
+        val file = project.createKtFile(kotlinCode = builderCode)
+        val reference = file.findNameReference(name, condition)
+        assertNotNull("no reference to $name", reference)
+        return analyzer.determineUsageContext(reference!!)
+    }
+
+    private fun org.jetbrains.kotlin.psi.KtNameReferenceExpression.insideCall(callee: String): Boolean =
+        parents.filterIsInstance<org.jetbrains.kotlin.psi.KtCallExpression>()
+            .firstOrNull()?.calleeExpression?.text == callee
+
+    fun testBuilderOnHandlerTypeIsProcessing() {
+        assertEquals(UsageContext.PROCESSING, contextOf("Start") { it.insideCall("on") })
+    }
+
+    fun testBuilderAcceptsTypeIsProcessing() {
+        assertEquals(UsageContext.PROCESSING, contextOf("SubmitAddress") { it.insideCall("accepts") })
+    }
+
+    fun testBuilderAwaitSignalTypeIsProcessing() {
+        assertEquals(UsageContext.PROCESSING, contextOf("SubmitAddress") { it.insideCall("awaitSignal") })
+    }
+
+    fun testBuilderEmitIsPublication() {
+        assertEquals(UsageContext.PUBLICATION, contextOf("CheckoutState") { it.insideCall("CheckoutState") })
+    }
+
+    fun testBuilderTargetedPublishIsPublication() {
+        assertEquals(UsageContext.PUBLICATION, contextOf("OrderPlaced") { it.insideCall("OrderPlaced") })
+    }
+
+    //endregion
 }

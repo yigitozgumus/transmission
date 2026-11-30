@@ -1,6 +1,5 @@
 package com.yigitozgumus.transmission
 
-import com.yigitozgumus.transmission.router.Capacity
 import com.yigitozgumus.transmission.router.TransmissionEnvelope
 import com.yigitozgumus.transmission.transformer.Transformer
 import com.yigitozgumus.transmission.transformer.dataholder.PublishesInitialValue
@@ -35,9 +34,8 @@ annotation class TransmissionDsl
 fun transformer(
     name: String,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    capacity: Capacity = Capacity.Default,
     block: TransformerBuilder.() -> Unit,
-): Transformer = buildTransformer(Contract.identity(name), dispatcher, capacity, block)
+): Transformer = buildTransformer(Contract.identity(name), dispatcher, block)
 
 /**
  * Builds the transformer that owns [contracts]. Other transformers can address it with
@@ -46,17 +44,15 @@ fun transformer(
 fun transformer(
     contracts: Contracts,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    capacity: Capacity = Capacity.Default,
     block: TransformerBuilder.() -> Unit,
-): Transformer = buildTransformer(contracts.identity, dispatcher, capacity, block)
+): Transformer = buildTransformer(contracts.identity, dispatcher, block)
 
 private fun buildTransformer(
     identity: Contract.Identity,
     dispatcher: CoroutineDispatcher,
-    capacity: Capacity,
     block: TransformerBuilder.() -> Unit,
 ): Transformer {
-    val transformer = Transformer(identity, dispatcher, capacity)
+    val transformer = Transformer(identity, dispatcher)
     TransformerBuilder(transformer).block()
     return transformer
 }
